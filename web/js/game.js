@@ -4,6 +4,7 @@
   const ARENA_RADIUS = 1650;
   const PELLET_TARGET_COUNT_HIGH = 320;
   const PELLET_TARGET_COUNT_SMOOTH = 180;
+  const PELLET_TARGET_COUNT_LOW = 110;
   const POWERUP_TARGET_COUNT = 10;
   const BASE_SPEED = 175;
   const BOOST_SPEED = 310;
@@ -125,7 +126,7 @@
         ? global.AndroidBridge.loadPref('theme') : localStorage.getItem('sa_theme');
       if (savedTheme === 'light') darkMode = false;
       const savedGfx = (global.AndroidBridge && global.AndroidBridge.loadPref) ? global.AndroidBridge.loadPref('gfx_mode') : localStorage.getItem('sa_gfx');
-      if (savedGfx === 'high' || savedGfx === 'smooth') graphicsMode = savedGfx;
+      if (savedGfx === 'high' || savedGfx === 'smooth' || savedGfx === 'low') graphicsMode = savedGfx;
 
       const savedName = (global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref('player_name') : localStorage.getItem('sa_player_name');
@@ -145,13 +146,13 @@
     } catch (e) {}
   }
 
-  function getPelletTarget() { return graphicsMode === 'high' ? PELLET_TARGET_COUNT_HIGH : PELLET_TARGET_COUNT_SMOOTH; }
+  function getPelletTarget() { return graphicsMode === 'high' ? PELLET_TARGET_COUNT_HIGH : (graphicsMode === 'low' ? PELLET_TARGET_COUNT_LOW : PELLET_TARGET_COUNT_SMOOTH); }
   function applyGraphicsMode() {
     if (engine) engine.setGraphicsMode(graphicsMode);
     if (previewEngine) previewEngine.setGraphicsMode(graphicsMode);
     const lbl = document.getElementById('gfxBtnLabel');
     if (lbl && global.I18N) {
-      const k = graphicsMode === 'high' ? 'gfxHigh' : 'gfxSmooth';
+      const k = graphicsMode === 'high' ? 'gfxHigh' : (graphicsMode === 'low' ? 'gfxLow' : 'gfxSmooth');
       lbl.setAttribute('data-i18n', k);
       lbl.textContent = global.I18N.t(k);
     }
@@ -194,6 +195,7 @@
   }
 
   function spawnParticles(x, y, z, color, count) {
+    if (graphicsMode === 'low') return;
     for (let i = 0; i < count; i++) {
       if (particles.length > 260) particles.shift();
       const ang = Math.random() * Math.PI * 2;
@@ -512,7 +514,7 @@
 
     for (let i = 0; i < victim.segments.length; i += 2) {
       const seg = victim.segments[i];
-      spawnPellet(seg.x + (Math.random() - 0.5) * 14, seg.z + (Math.random() - 0.5) * 14, 28, victim.getSegmentColor(i, 0));
+      spawnPellet(seg.x + (Math.random() - 0.5) * 14, seg.z + (Math.random() - 0.5) * 14, 32, victim.getSegmentColor(i, 0));
     }
 
     if (killer) {
@@ -522,6 +524,7 @@
       addKillFeed(killer.name, victim.name);
     }
 
+    if (global.Network.getRole() === 'host') broadcastWorldState();
     if (victim.id === playerId) {
       global.SoundFX.playDeath();
       const finalScore = Math.floor(victim.score);
@@ -549,7 +552,9 @@
       buffDouble: Number(s.buffDouble.toFixed(1)), buffMagnet: Number(s.buffMagnet.toFixed(1)),
       segs: s.segments.map(seg => [Math.round(seg.x), Math.round(seg.z)])
     }));
-    const compactPellets = pellets.slice(0, 200).map(p => [Math.round(p.x), Math.round(p.z), p.value, p.color]);
+    const megaPellets = pellets.filter(p => p.value >= 20);
+    const normalPellets = pellets.filter(p => p.value < 20);
+    const compactPellets = megaPellets.concat(normalPellets).slice(0, 260).map(p => [Math.round(p.x), Math.round(p.z), p.value, p.color]);
     const compactPowerups = powerups.map(pw => [Math.round(pw.x), Math.round(pw.z), pw.type]);
     global.Network.broadcastState({ snakes: compactSnakes, pellets: compactPellets, powerups: compactPowerups, leaderId });
   }
@@ -795,7 +800,7 @@
 
     document.getElementById('gfxToggleBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
-      graphicsMode = graphicsMode === 'smooth' ? 'high' : 'smooth';
+      graphicsMode = graphicsMode === 'low' ? 'smooth' : (graphicsMode === 'smooth' ? 'high' : 'low');
       savePref('gfx_mode', graphicsMode);
       applyGraphicsMode();
     });

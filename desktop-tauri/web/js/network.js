@@ -10,6 +10,7 @@
   let hostRunning = false;
   let hostDisplayName = 'Host';
   let connectedPeers = new Map();
+  let kickedIds = new Set();
   let callbacks = {};
 
   function getOrCreateDeviceId() {
@@ -54,6 +55,7 @@
     hostRunning = false;
     role = 'solo';
     connectedPeers.clear();
+    kickedIds.clear();
   }
 
   function leaveServer() {
@@ -68,6 +70,7 @@
     role = 'host';
     myClientId = 'host_' + getOrCreateDeviceId();
     connectedPeers.clear();
+    kickedIds.clear();
     try {
       ws = new WebSocket(`ws://127.0.0.1:${DEFAULT_PORT}`);
       ws.onopen = () => { if (callbacks.onHostReady) callbacks.onHostReady(); };
@@ -89,7 +92,8 @@
   }
 
   function kickPlayer(targetId) {
-    if (role !== 'host' || !connectedPeers.has(targetId)) return;
+    if (role !== 'host' || !targetId) return;
+    kickedIds.add(targetId);
     connectedPeers.delete(targetId);
     send({ type: 'kick', targetId });
     broadcastLobbyState();
@@ -183,6 +187,7 @@
 
     if (role === 'host') {
       if (msg.type === 'join' && msg.id && msg.id !== myClientId) {
+        if (kickedIds.has(msg.id)) { send({ type: 'kick', targetId: msg.id }); return; }
         const isNew = !connectedPeers.has(msg.id);
         connectedPeers.set(msg.id, { id: msg.id, name: msg.name || 'Player', skin: msg.skin || 'neon' });
         broadcastLobbyState();
@@ -193,7 +198,7 @@
         broadcastLobbyState();
         if (callbacks.onPeersChanged) callbacks.onPeersChanged(Array.from(connectedPeers.values()));
         if (callbacks.onPeerRemoved) callbacks.onPeerRemoved(msg.id);
-      } else if (msg.type === 'input' && msg.id !== myClientId) {
+      } else if (msg.type === 'input' && msg.id !== myClientId && !kickedIds.has(msg.id)) {
         if (callbacks.onRemoteInput) callbacks.onRemoteInput(msg);
       } else if (msg.type === 'respawn' && msg.id !== myClientId) {
         if (callbacks.onRemoteRespawn) callbacks.onRemoteRespawn(msg);

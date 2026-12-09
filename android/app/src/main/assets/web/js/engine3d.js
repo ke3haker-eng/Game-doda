@@ -73,7 +73,7 @@
 
       this.width = 1;
       this.height = 1;
-      this.dpr = this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
+      this.dpr = this.graphicsMode === 'low' ? 0.72 : (this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2));
       this.darkMode = true;
       this.graphicsMode = 'smooth';
 
@@ -177,7 +177,7 @@
           vec3 rn = vec3(aNorm.x * c - aNorm.z * s, aNorm.y, aNorm.x * s + aNorm.z * c);
           vec3 worldPos = rp * uScale + uTranslation;
           vWorldPos = worldPos;
-          vNormal = normalize(rn / max(uScale, vec3(0.001)));
+          vNormal = normalize(rn);
           gl_Position = uVP * vec4(worldPos, 1.0);
         }
       `;
@@ -199,11 +199,13 @@
 
           float diff = max(dot(N, L), 0.0);
           float backDiff = max(dot(N, vec3(-0.4, 0.3, -0.5)), 0.0) * 0.28;
-          float spec = pow(max(dot(N, H), 0.0), 40.0) * 0.68;
-          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.4) * uRim;
+          float nh = clamp(dot(N, H), 0.001, 1.0);
+          float nv = clamp(1.0 - max(dot(N, V), 0.0), 0.001, 1.0);
+          float spec = pow(nh, 32.0) * 0.55;
+          float rim = pow(nv, 2.4) * uRim;
 
-          float ambient = mix(0.48, 0.34, uDark);
-          vec3 lit = uColor * (ambient + diff * 0.72 + backDiff) + vec3(1.0) * spec;
+          float ambient = mix(0.50, 0.38, uDark);
+          vec3 lit = uColor * (ambient + diff * 0.68 + backDiff) + vec3(1.0) * spec;
           lit += uColor * rim + uEmissive;
 
           gl_FragColor = vec4(lit, 1.0);
@@ -214,6 +216,7 @@
       this.floorMesh = this.buildPlane(7200);
       this.highSphereMesh = this.buildSphere(16, 12);
       this.lowSphereMesh = this.buildSphere(8, 8);
+      this.ultraLowSphereMesh = this.buildSphere(6, 6);
       this.sphereMesh = this.lowSphereMesh;
       this.gemMesh = this.buildGem();
       this.crownMesh = this.buildCrown();
@@ -403,7 +406,7 @@
     }
 
     resize() {
-      this.dpr = this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
+      this.dpr = this.graphicsMode === 'low' ? 0.72 : (this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2));
       const w = this.canvas.clientWidth || (this.isPreview ? 320 : window.innerWidth);
       const h = this.canvas.clientHeight || (this.isPreview ? 240 : window.innerHeight);
       if (this.width !== w || this.height !== h) {
@@ -425,8 +428,10 @@
       this.darkMode = !!isDark;
     }
     setGraphicsMode(mode) {
-      this.graphicsMode = mode === 'high' ? 'high' : 'smooth';
-      this.sphereMesh = this.graphicsMode === 'high' ? this.highSphereMesh : this.lowSphereMesh;
+      this.graphicsMode = (mode === 'high' || mode === 'low') ? mode : 'smooth';
+      this.sphereMesh = this.graphicsMode === 'high'
+        ? this.highSphereMesh
+        : (this.graphicsMode === 'low' ? this.ultraLowSphereMesh : this.lowSphereMesh);
       this.width = 0;
       this.resize();
     }
@@ -672,7 +677,8 @@
         const boostGlow = (s.boosting || hasSpeed) ? 0.36 : 0.0;
         gl.uniform1f(uRim, (s.boosting || hasSpeed) ? 0.9 : 0.3);
 
-        for (let i = segs.length - 1; i >= 1; i--) {
+        const segStep = (this.graphicsMode === 'low' && segs.length > 16) ? 2 : 1;
+        for (let i = segs.length - 1; i >= 1; i -= segStep) {
           const seg = segs[i];
           if (Math.abs(seg.x - cx) > viewRange + 80 || Math.abs(seg.z - cz) > viewRange + 80) continue;
           const taper = i > segs.length - 5 ? 0.62 + 0.38 * ((segs.length - i) / 5) : 1.0;
