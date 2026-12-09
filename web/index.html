@@ -174,10 +174,15 @@
 
     <div class="minimap-wrap">
       <canvas id="minimapCanvas" width="92" height="92"></canvas>
-      <button id="exitMatchBtn" class="exit-match-btn" type="button">
-        <svg class="svg-icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        <span data-i18n="mainMenu">القائمة</span>
-      </button>
+      <div style="display: flex; gap: 5px;">
+        <button id="inGameSettingsBtn" class="exit-match-btn" type="button" title="Settings">
+          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button id="exitMatchBtn" class="exit-match-btn" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span data-i18n="mainMenu">القائمة</span>
+        </button>
+      </div>
     </div>
 
     <div class="leaderboard-panel">
@@ -211,6 +216,27 @@
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
         <button id="resetLayoutBtn" class="btn-secondary" type="button" data-i18n="resetLayout">إعادة ضبط</button>
         <button id="saveLayoutBtn" class="btn-primary" type="button" data-i18n="saveLayout">حفظ</button>
+      </div>
+    </div>
+
+    <!-- In-Game Settings Modal -->
+    <div id="inGameSettingsModal" class="modal-overlay hidden">
+      <div class="modal-card" style="text-align: start;">
+        <h3 data-i18n="igSettingsTitle" style="margin-bottom: 12px; color: var(--accent);">إعدادات المباراة</h3>
+        <div class="config-box" style="margin-bottom: 10px;">
+          <label class="form-label" data-i18n="igGfxLabel">جودة الرسومات والأداء</label>
+          <div class="diff-group">
+            <button class="diff-btn ig-gfx-btn" data-gfx="low" type="button" data-i18n="gfxLow">أجهزة ضعيفة</button>
+            <button class="diff-btn ig-gfx-btn" data-gfx="smooth" type="button" data-i18n="gfxSmooth">فائق السلاسة</button>
+            <button class="diff-btn ig-gfx-btn" data-gfx="high" type="button" data-i18n="gfxHigh">عالي الدقة</button>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;">
+          <button id="igAudioBtn" class="btn-secondary" type="button" data-i18n="soundOn">صوت</button>
+          <button id="igThemeBtn" class="btn-secondary" type="button" data-i18n="themeDark">ليلي</button>
+        </div>
+        <button id="igCustomizeBtn" class="btn-secondary" style="width: 100%; margin-bottom: 10px;" type="button" data-i18n="igCustomizeBtn">تخصيص أماكن وأحجام الأزرار</button>
+        <button id="igResumeBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="igResumeBtn">متابعة اللعب</button>
       </div>
     </div>
 

@@ -97,6 +97,7 @@
   let previewEngine = null;
   let running = false;
   let paused = false;
+  let customizerFromMatch = false;
   let lastTime = 0;
   let previewLastTime = 0;
   let darkMode = true;
@@ -156,6 +157,7 @@
       lbl.setAttribute('data-i18n', k);
       lbl.textContent = global.I18N.t(k);
     }
+    document.querySelectorAll('.ig-gfx-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-gfx') === graphicsMode));
   }
   function applyTheme() {
     document.body.classList.toggle('light-theme', !darkMode);
@@ -878,6 +880,7 @@
 
     document.getElementById('openCustomizerBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
+      customizerFromMatch = false;
       initWorld(false);
       showScreen('gameScreen');
       global.Controls.setCustomizerActive(true);
@@ -899,8 +902,58 @@
       global.SoundFX.playClick();
       global.Controls.setCustomizerActive(false);
       document.getElementById('customizerPanel').classList.add('hidden');
-      running = false;
-      showScreen('menuScreen');
+      if (customizerFromMatch) {
+        paused = false;
+        lastTime = performance.now();
+      } else {
+        running = false;
+        showScreen('menuScreen');
+      }
+    });
+
+    // In-Game Settings Modal handlers
+    document.getElementById('inGameSettingsBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      if (global.Network.getRole() === 'solo') paused = true;
+      applyGraphicsMode();
+      document.getElementById('inGameSettingsModal')?.classList.remove('hidden');
+    });
+
+    document.getElementById('igResumeBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('inGameSettingsModal')?.classList.add('hidden');
+      paused = false;
+      lastTime = performance.now();
+    });
+
+    document.getElementById('igCustomizeBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      customizerFromMatch = true;
+      document.getElementById('inGameSettingsModal')?.classList.add('hidden');
+      if (global.Network.getRole() === 'solo') paused = true;
+      global.Controls.setCustomizerActive(true);
+      document.getElementById('customizerPanel')?.classList.remove('hidden');
+    });
+
+    document.querySelectorAll('.ig-gfx-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        global.SoundFX.playClick();
+        graphicsMode = btn.getAttribute('data-gfx');
+        savePref('gfx_mode', graphicsMode);
+        applyGraphicsMode();
+      });
+    });
+
+    document.getElementById('igAudioBtn')?.addEventListener('click', () => {
+      global.SoundFX.toggle();
+      syncAudioLabel();
+    });
+
+    document.getElementById('igThemeBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      darkMode = !darkMode;
+      savePref('theme', darkMode ? 'dark' : 'light');
+      applyTheme();
     });
 
     document.getElementById('launchHostMatchBtn')?.addEventListener('click', () => {

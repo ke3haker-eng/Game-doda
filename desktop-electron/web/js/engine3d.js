@@ -221,6 +221,28 @@
       this.gemMesh = this.buildGem();
       this.crownMesh = this.buildCrown();
       this.ringMesh = this.buildTorus(1.0, 0.22, 16, 8);
+
+      // Cache WebGL locations once for maximum mobile FPS
+      this.floorLocs = {
+        aPos: gl.getAttribLocation(this.floorProg, 'aPos'),
+        uVP: gl.getUniformLocation(this.floorProg, 'uVP'),
+        uRadius: gl.getUniformLocation(this.floorProg, 'uRadius'),
+        uTime: gl.getUniformLocation(this.floorProg, 'uTime'),
+        uDark: gl.getUniformLocation(this.floorProg, 'uDark')
+      };
+      this.meshLocs = {
+        aPos: gl.getAttribLocation(this.meshProg, 'aPos'),
+        aNorm: gl.getAttribLocation(this.meshProg, 'aNorm'),
+        uVP: gl.getUniformLocation(this.meshProg, 'uVP'),
+        uTrans: gl.getUniformLocation(this.meshProg, 'uTranslation'),
+        uScale: gl.getUniformLocation(this.meshProg, 'uScale'),
+        uRotY: gl.getUniformLocation(this.meshProg, 'uRotY'),
+        uColor: gl.getUniformLocation(this.meshProg, 'uColor'),
+        uEmissive: gl.getUniformLocation(this.meshProg, 'uEmissive'),
+        uCamPos: gl.getUniformLocation(this.meshProg, 'uCamPos'),
+        uDark: gl.getUniformLocation(this.meshProg, 'uDark'),
+        uRim: gl.getUniformLocation(this.meshProg, 'uRim')
+      };
     }
 
     createProgram(vsSrc, fsSrc) {
@@ -571,31 +593,32 @@
       }
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      // 1. Arena Floor
+      // 1. Arena Floor (using cached locations)
+      const fl = this.floorLocs;
       gl.useProgram(this.floorProg);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.floorMesh.buf);
-      const fPosLoc = gl.getAttribLocation(this.floorProg, 'aPos');
-      gl.enableVertexAttribArray(fPosLoc);
-      gl.vertexAttribPointer(fPosLoc, 3, gl.FLOAT, false, 0, 0);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.floorProg, 'uVP'), false, this.vpMatrix);
-      gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uRadius'), state.arenaRadius);
-      gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uTime'), this.time);
-      gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uDark'), darkVal);
+      gl.enableVertexAttribArray(fl.aPos);
+      gl.vertexAttribPointer(fl.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.uniformMatrix4fv(fl.uVP, false, this.vpMatrix);
+      gl.uniform1f(fl.uRadius, state.arenaRadius);
+      gl.uniform1f(fl.uTime, this.time);
+      gl.uniform1f(fl.uDark, darkVal);
       gl.drawArrays(gl.TRIANGLES, 0, this.floorMesh.count);
 
-      // Setup 3D Mesh Shader
+      // Setup 3D Mesh Shader (using cached locations)
+      const ml = this.meshLocs;
       gl.useProgram(this.meshProg);
-      const mPosLoc = gl.getAttribLocation(this.meshProg, 'aPos');
-      const mNormLoc = gl.getAttribLocation(this.meshProg, 'aNorm');
-      const uVP = gl.getUniformLocation(this.meshProg, 'uVP');
-      const uTrans = gl.getUniformLocation(this.meshProg, 'uTranslation');
-      const uScale = gl.getUniformLocation(this.meshProg, 'uScale');
-      const uRotY = gl.getUniformLocation(this.meshProg, 'uRotY');
-      const uColor = gl.getUniformLocation(this.meshProg, 'uColor');
-      const uEmissive = gl.getUniformLocation(this.meshProg, 'uEmissive');
-      const uCamPos = gl.getUniformLocation(this.meshProg, 'uCamPos');
-      const uDark = gl.getUniformLocation(this.meshProg, 'uDark');
-      const uRim = gl.getUniformLocation(this.meshProg, 'uRim');
+      const mPosLoc = ml.aPos;
+      const mNormLoc = ml.aNorm;
+      const uVP = ml.uVP;
+      const uTrans = ml.uTrans;
+      const uScale = ml.uScale;
+      const uRotY = ml.uRotY;
+      const uColor = ml.uColor;
+      const uEmissive = ml.uEmissive;
+      const uCamPos = ml.uCamPos;
+      const uDark = ml.uDark;
+      const uRim = ml.uRim;
 
       gl.uniformMatrix4fv(uVP, false, this.vpMatrix);
       gl.uniform3fv(uCamPos, this.camPos);

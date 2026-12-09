@@ -82,7 +82,11 @@
       joinedRoomBadge: 'تم الدخول إلى الغرفة — بانتظار المضيف',
       leaveRoom: 'مغادرة الغرفة',
       kickedByHost: 'تمت إزالتك من الغرفة بواسطة المضيف',
-      hostBadge: 'المضيف'
+      hostBadge: 'المضيف',
+      igSettingsTitle: 'إعدادات المباراة',
+      igGfxLabel: 'جودة الرسومات والأداء',
+      igCustomizeBtn: 'تخصيص أماكن وأحجام الأزرار',
+      igResumeBtn: 'متابعة اللعب'
     },
     en: {
       gameTitle: 'SerpentArena 3D',
@@ -164,7 +168,11 @@
       joinedRoomBadge: 'Joined Room — Waiting for Host',
       leaveRoom: 'Leave Room',
       kickedByHost: 'You were removed from the room by the host',
-      hostBadge: 'Host'
+      hostBadge: 'Host',
+      igSettingsTitle: 'Match Settings',
+      igGfxLabel: 'Graphics & Performance',
+      igCustomizeBtn: 'Customize Controls & HUD',
+      igResumeBtn: 'Resume Match'
     }
   };
 

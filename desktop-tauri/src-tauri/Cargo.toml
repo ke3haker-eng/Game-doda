@@ -1,6 +1,6 @@
 [package]
 name = "serpent-arena-3d"
-version = "1.0.8"
+version = "1.0.9"
 description = "SerpentArena 3D Desktop Edition"
 edition = "2021"
 
