@@ -1,0 +1,202 @@
+name: Auto Unpack & Build Android + Windows
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'SerpentArena3D*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack-and-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract latest SerpentArena3D ZIP
+        run: |
+          set -euo pipefail
+          LATEST_ZIP=$(ls -t SerpentArena3D*.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$LATEST_ZIP" ]; then
+            echo "No SerpentArena3D*.zip found, skipping unpack."
+            exit 0
+          fi
+
+          TMP_DIR="$RUNNER_TEMP/unpacked"
+          rm -rf "$TMP_DIR" && mkdir -p "$TMP_DIR"
+          unzip -q -o "$LATEST_ZIP" -d "$TMP_DIR"
+
+          if [ -d "$TMP_DIR/SerpentArena3D" ]; then
+            SRC_DIR="$TMP_DIR/SerpentArena3D"
+          else
+            SRC_DIR="$TMP_DIR"
+          fi
+
+          rm -rf "$SRC_DIR/.github/workflows"
+          cp -a "$SRC_DIR"/. .
+
+          if [ -d "web" ]; then
+            mkdir -p android/app/src/main/assets/web desktop-electron/web desktop-tauri/web
+            cp -a web/. android/app/src/main/assets/web/
+            cp -a web/. desktop-electron/web/
+            cp -a web/. desktop-tauri/web/
+          fi
+
+          rm -f SerpentArena3D*.zip
+
+      - name: Commit extracted project files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: unpack updated SerpentArena3D zip"
+            git push origin HEAD:main
+          else
+            echo "No changes to commit"
+          fi
+
+  android-build:
+    needs: unpack-and-sync
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Run Android Unit Tests
+        run: gradle testDebugUnitTest --no-daemon
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Build Release APK & AAB
+        run: gradle assembleRelease bundleRelease --no-daemon
+      - name: Read version and rename outputs
+        id: ver
+        run: |
+          VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$VERSION" ]; then VERSION="1.0.0"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/SerpentArena3D-v${VERSION}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/SerpentArena3D-debug-v${VERSION}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "app/build/outputs/bundle/release/SerpentArena3D-v${VERSION}.aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SerpentArena3D-apk-v${{ steps.ver.outputs.version }}
+          path: |
+            android/app/build/outputs/apk/release/SerpentArena3D-v*.apk
+            android/app/build/outputs/apk/debug/SerpentArena3D-debug-v*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SerpentArena3D-aab-v${{ steps.ver.outputs.version }}
+          path: android/app/build/outputs/bundle/release/SerpentArena3D-v*.aab
+          if-no-files-found: error
+
+  windows-electron-build:
+    needs: unpack-and-sync
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop-electron
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        run: npm install
+      - name: Build Electron Windows Installer
+        run: npm run dist
+      - name: Read version
+        id: ver
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SerpentArena3D-win-electron-v${{ steps.ver.outputs.version }}
+          path: desktop-electron/dist/SerpentArena3D-win-setup-v*.exe
+          if-no-files-found: error
+
+  windows-tauri-build:
+    needs: unpack-and-sync
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri
+      - name: Install Tauri CLI
+        run: npm install
+      - name: Build Tauri Windows 10/11 Installer
+        run: npx tauri build
+      - name: Read version and rename setup EXE
+        id: ver
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          SRC_EXE=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
+          cp "$SRC_EXE" "src-tauri/target/release/bundle/nsis/SerpentArena3D-win10-11-setup-v${VERSION}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SerpentArena3D-win-tauri-v${{ steps.ver.outputs.version }}
+          path: desktop-tauri/src-tauri/target/release/bundle/nsis/SerpentArena3D-win10-11-setup-*.exe
+          if-no-files-found: error
+
+  release:
+    needs: [ android-build, windows-electron-build, windows-tauri-build ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Read Version
+        id: ver
+        run: |
+          VERSION=$(grep -E 'versionName\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$VERSION" ]; then VERSION="1.0.0"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v${{ steps.ver.outputs.version }}-${{ github.run_number }}"
+          name: "SerpentArena 3D v${{ steps.ver.outputs.version }} (Build #${{ github.run_number }})"
+          body: |
+            Automated build for **SerpentArena 3D v${{ steps.ver.outputs.version }}**:
+            - Android APK & AAB
+            - Windows Electron Installer (`.exe`)
+            - Windows Tauri Installer (`.exe`)
+          files: |
+            artifacts/SerpentArena3D-apk-v*/*
+            artifacts/SerpentArena3D-aab-v*/*
+            artifacts/SerpentArena3D-win-electron-v*/*
+            artifacts/SerpentArena3D-win-tauri-v*/*
