@@ -32,6 +32,10 @@
           <svg class="svg-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <span id="themeBtnLabel" data-i18n="themeDark">ليلي</span>
         </button>
+        <button id="gfxToggleBtn" class="chip-btn" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span id="gfxBtnLabel" data-i18n="gfxSmooth">فائق السلاسة</span>
+        </button>
         <button id="audioToggleBtn" class="chip-btn" type="button">
           <svg class="svg-icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
           <span id="audioBtnLabel" data-i18n="soundOn">صوت</span>
@@ -63,9 +67,9 @@
 
         <div class="bot-config-row">
           <div class="config-box">
-            <label class="form-label"><span data-i18n="botCountLabel">البوتات</span>: <strong id="botCountVal">14</strong></label>
+            <label class="form-label"><span data-i18n="botCountLabel">البوتات</span>: <strong id="botCountVal">12</strong></label>
             <div class="range-row">
-              <input id="botCountSlider" type="range" min="4" max="24" step="2" value="14">
+              <input id="botCountSlider" type="range" min="0" max="24" step="1" value="12">
             </div>
           </div>
           <div class="config-box">

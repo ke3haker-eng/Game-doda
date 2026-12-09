@@ -2,7 +2,8 @@
   'use strict';
 
   const ARENA_RADIUS = 1650;
-  const PELLET_TARGET_COUNT = 320;
+  const getPelletTarget()_HIGH = 320;
+  const getPelletTarget()_SMOOTH = 180;
   const POWERUP_TARGET_COUNT = 10;
   const BASE_SPEED = 175;
   const BOOST_SPEED = 310;
@@ -99,7 +100,8 @@
   let previewLastTime = 0;
   let darkMode = true;
   let selectedSkin = 'neon';
-  let botCount = 14;
+  let botCount = 12;
+  let graphicsMode = 'smooth';
   let difficulty = 'normal';
   let bestScore = 0;
 
@@ -122,6 +124,8 @@
       const savedTheme = (global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref('theme') : localStorage.getItem('sa_theme');
       if (savedTheme === 'light') darkMode = false;
+      const savedGfx = (global.AndroidBridge && global.AndroidBridge.loadPref) ? global.AndroidBridge.loadPref('gfx_mode') : localStorage.getItem('sa_gfx');
+      if (savedGfx === 'high' || savedGfx === 'smooth') graphicsMode = savedGfx;
 
       const savedName = (global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref('player_name') : localStorage.getItem('sa_player_name');
@@ -141,6 +145,17 @@
     } catch (e) {}
   }
 
+  function getPelletTarget() { return graphicsMode === 'high' ? PELLET_TARGET_COUNT_HIGH : PELLET_TARGET_COUNT_SMOOTH; }
+  function applyGraphicsMode() {
+    if (engine) engine.setGraphicsMode(graphicsMode);
+    if (previewEngine) previewEngine.setGraphicsMode(graphicsMode);
+    const lbl = document.getElementById('gfxBtnLabel');
+    if (lbl && global.I18N) {
+      const k = graphicsMode === 'high' ? 'gfxHigh' : 'gfxSmooth';
+      lbl.setAttribute('data-i18n', k);
+      lbl.textContent = global.I18N.t(k);
+    }
+  }
   function applyTheme() {
     document.body.classList.toggle('light-theme', !darkMode);
     if (engine) engine.setDarkMode(darkMode);
@@ -277,7 +292,7 @@
     }
 
     for (let i = 0; i < botCount; i++) snakes.push(spawnBot(i));
-    for (let i = 0; i < PELLET_TARGET_COUNT; i++) spawnPellet();
+    for (let i = 0; i < getPelletTarget(); i++) spawnPellet();
     for (let i = 0; i < POWERUP_TARGET_COUNT; i++) spawnPowerup();
   }
 
@@ -445,7 +460,7 @@
       }
     }
 
-    while (pellets.length < PELLET_TARGET_COUNT) spawnPellet();
+    while (pellets.length < getPelletTarget()) spawnPellet();
     while (powerups.length < POWERUP_TARGET_COUNT) spawnPowerup();
 
     for (let i = 0; i < snakes.length; i++) {
@@ -731,7 +746,9 @@
     if (nameEl && skinObj) nameEl.textContent = global.I18N.t(skinObj.nameKey);
   }
 
+  let isConnecting = false;
   async function runAutoLanScan() {
+    if (isConnecting) return;
     const status = document.getElementById('joinStatusText');
     const list = document.getElementById('discoveredServersList');
     if (!status || !list) return;
@@ -776,11 +793,19 @@
       renderSkinSelector();
     });
 
+    document.getElementById('gfxToggleBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      graphicsMode = graphicsMode === 'smooth' ? 'high' : 'smooth';
+      savePref('gfx_mode', graphicsMode);
+      applyGraphicsMode();
+    });
+
     document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
       darkMode = !darkMode;
       savePref('theme', darkMode ? 'dark' : 'light');
       applyTheme();
+    applyGraphicsMode();
     });
 
     const audioBtn = document.getElementById('audioToggleBtn');
@@ -798,7 +823,8 @@
     const botSlider = document.getElementById('botCountSlider');
     const botVal = document.getElementById('botCountVal');
     botSlider?.addEventListener('input', () => {
-      botCount = parseInt(botSlider.value, 10) || 14;
+      const parsedBots = parseInt(botSlider.value, 10);
+      botCount = Number.isNaN(parsedBots) ? 12 : parsedBots;
       if (botVal) botVal.textContent = botCount;
     });
 
@@ -829,6 +855,7 @@
     });
 
     document.getElementById('openJoinBtn')?.addEventListener('click', () => {
+      isConnecting = false;
       global.SoundFX.playClick();
       showScreen('joinScreen');
       document.getElementById('joinStatusText').textContent = global.I18N.t('scanning');
@@ -914,6 +941,15 @@
     });
 
     global.Network.setCallbacks({
+      onPeerJoined: (peer) => {
+        if (running && peer) {
+          const pos = findSafeSpawn();
+          if (!snakes.some(x => x.id === peer.id)) {
+            snakes.push(new Snake({ id: peer.id, name: peer.name, skinId: peer.skin || 'neon', isRemote: true, x: pos.x, z: pos.z, score: 120 }));
+          }
+          global.Network.broadcastMatchStart({ arenaRadius: ARENA_RADIUS });
+        }
+      },
       onPeersChanged: (peers) => {
         const list = document.getElementById('hostPeersList');
         if (list) list.innerHTML = peers.map(p => `<div class="peer-chip">${escapeHtml(p.name)}</div>`).join('');
@@ -933,11 +969,15 @@
         else snakes.push(fresh);
       },
       onMatchStart: () => startClientMatch(),
-      onWorldState: (msg) => applyRemoteWorldState(msg)
+      onWorldState: (msg) => {
+        if (!running && global.Network.getRole() === 'client') startClientMatch();
+        applyRemoteWorldState(msg);
+      }
     });
   }
 
   async function connectToIp(ip) {
+    isConnecting = true;
     const status = document.getElementById('joinStatusText');
     if (joinScanInterval) { clearInterval(joinScanInterval); joinScanInterval = null; }
     status.textContent = global.I18N.t('connecting');
@@ -945,6 +985,7 @@
       await global.Network.joinServer(ip, getPlayerName(), selectedSkin);
       status.textContent = global.I18N.t('connectedWait');
     } catch (e) {
+      isConnecting = false;
       status.textContent = global.I18N.t('noServerFound');
     }
   }
@@ -968,6 +1009,7 @@
     });
 
     applyTheme();
+    applyGraphicsMode();
     renderSkinSelector();
     bindUI();
     showScreen('menuScreen');

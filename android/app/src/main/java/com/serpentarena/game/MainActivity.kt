@@ -120,10 +120,11 @@ class MainActivity : ComponentActivity() {
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     settings.apply {
                         javaScriptEnabled = true
-                        domStorageEnabled = true // Persist localStorage across updates (never clear WebStorage)
+                        domStorageEnabled = true
                         databaseEnabled = true
                         mediaPlaybackRequiresUserGesture = false
                         cacheMode = WebSettings.LOAD_DEFAULT
+                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         allowFileAccess = false
                         allowContentAccess = false
                     }

@@ -180,6 +180,7 @@
       if (msg.type === 'join' && msg.id !== myClientId) {
         connectedPeers.set(msg.id, { id: msg.id, name: msg.name || 'Player', skin: msg.skin || 'neon' });
         if (callbacks.onPeersChanged) callbacks.onPeersChanged(Array.from(connectedPeers.values()));
+        if (callbacks.onPeerJoined) callbacks.onPeerJoined(connectedPeers.get(msg.id));
       } else if (msg.type === 'input' && msg.id !== myClientId) {
         if (callbacks.onRemoteInput) callbacks.onRemoteInput(msg);
       } else if (msg.type === 'respawn' && msg.id !== myClientId) {

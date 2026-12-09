@@ -73,7 +73,9 @@
       killEvent: 'أقصى',
       powerSpeed: 'سرعة فائقة',
       powerDouble: 'نقاط 2x',
-      powerMagnet: 'مغناطيس'
+      powerMagnet: 'مغناطيس',
+      gfxSmooth: 'فائق السلاسة',
+      gfxHigh: 'عالي الدقة'
     },
     en: {
       gameTitle: 'SerpentArena 3D',
@@ -146,7 +148,9 @@
       killEvent: 'eliminated',
       powerSpeed: 'Hyper Speed',
       powerDouble: '2x Score',
-      powerMagnet: 'Magnet'
+      powerMagnet: 'Magnet',
+      gfxSmooth: 'Ultra Smooth',
+      gfxHigh: 'High Quality'
     }
   };
 

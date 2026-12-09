@@ -73,8 +73,9 @@
 
       this.width = 1;
       this.height = 1;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.dpr = this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
       this.darkMode = true;
+      this.graphicsMode = 'smooth';
 
       this.projMatrix = Mat4.create();
       this.viewMatrix = Mat4.create();
@@ -211,7 +212,9 @@
       this.meshProg = this.createProgram(meshVS, meshFS);
 
       this.floorMesh = this.buildPlane(7200);
-      this.sphereMesh = this.buildSphere(16, 12);
+      this.highSphereMesh = this.buildSphere(16, 12);
+      this.lowSphereMesh = this.buildSphere(8, 8);
+      this.sphereMesh = this.lowSphereMesh;
       this.gemMesh = this.buildGem();
       this.crownMesh = this.buildCrown();
       this.ringMesh = this.buildTorus(1.0, 0.22, 16, 8);
@@ -400,7 +403,7 @@
     }
 
     resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.dpr = this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2);
       const w = this.canvas.clientWidth || (this.isPreview ? 320 : window.innerWidth);
       const h = this.canvas.clientHeight || (this.isPreview ? 240 : window.innerHeight);
       if (this.width !== w || this.height !== h) {
@@ -420,6 +423,12 @@
 
     setDarkMode(isDark) {
       this.darkMode = !!isDark;
+    }
+    setGraphicsMode(mode) {
+      this.graphicsMode = mode === 'high' ? 'high' : 'smooth';
+      this.sphereMesh = this.graphicsMode === 'high' ? this.highSphereMesh : this.lowSphereMesh;
+      this.width = 0;
+      this.resize();
     }
 
     updateCamera(targetX, targetZ, zoom, dt) {
