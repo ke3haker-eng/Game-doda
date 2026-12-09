@@ -132,14 +132,26 @@
       <h2 data-i18n="joinTitle">الغرف المتاحة على الشبكة</h2>
       <p class="brand-subtitle" style="margin-top: 4px;" data-i18n="joinDesc">اتصل بنفس شبكة المضيف أو نقطة الاتصال، وستظهر الغرف النشطة هنا تلقائياً.</p>
 
-      <div class="lan-box">
-        <div id="joinStatusText" class="brand-subtitle" style="margin-bottom: 6px;"></div>
-        <div id="discoveredServersList"></div>
+      <div id="joinScanPanel">
+        <div class="lan-box">
+          <div id="joinStatusText" class="brand-subtitle" style="margin-bottom: 6px;"></div>
+          <div id="discoveredServersList"></div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <button id="joinBackBtn" class="btn-secondary" type="button" data-i18n="back">رجوع</button>
+          <button id="scanLanBtn" class="btn-primary" type="button" data-i18n="scanLan">تحديث البحث</button>
+        </div>
       </div>
 
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-        <button id="joinBackBtn" class="btn-secondary" type="button" data-i18n="back">رجوع</button>
-        <button id="scanLanBtn" class="btn-primary" type="button" data-i18n="scanLan">تحديث البحث</button>
+      <div id="clientLobbyPanel" class="hidden">
+        <div class="lan-box">
+          <span class="status-pill status-ok" data-i18n="joinedRoomBadge">تم الدخول إلى الغرفة — بانتظار المضيف</span>
+        </div>
+        <div class="lan-box">
+          <div class="form-label" data-i18n="connectedPlayers">اللاعبون في الغرفة</div>
+          <div id="clientLobbyPlayersList" class="peers-list"></div>
+        </div>
+        <button id="leaveRoomBtn" class="btn-secondary" style="width: 100%;" type="button" data-i18n="leaveRoom">مغادرة الغرفة</button>
       </div>
     </div>
   </section>

@@ -856,6 +856,8 @@
 
     document.getElementById('openJoinBtn')?.addEventListener('click', () => {
       isConnecting = false;
+      document.getElementById('joinScanPanel')?.classList.remove('hidden');
+      document.getElementById('clientLobbyPanel')?.classList.add('hidden');
       global.SoundFX.playClick();
       showScreen('joinScreen');
       document.getElementById('joinStatusText').textContent = global.I18N.t('scanning');
@@ -907,6 +909,13 @@
       showScreen('menuScreen');
     });
 
+    document.getElementById('leaveRoomBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      global.Network.leaveServer();
+      isConnecting = false;
+      showScreen('menuScreen');
+    });
+
     document.getElementById('joinBackBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
       showScreen('menuScreen');
@@ -952,7 +961,40 @@
       },
       onPeersChanged: (peers) => {
         const list = document.getElementById('hostPeersList');
-        if (list) list.innerHTML = peers.map(p => `<div class="peer-chip">${escapeHtml(p.name)}</div>`).join('');
+        if (!list) return;
+        list.innerHTML = peers.map(p => `
+          <div class="peer-chip-kick">
+            <span>${escapeHtml(p.name)}</span>
+            <button class="kick-btn" data-kick="${escapeHtml(p.id)}" type="button" title="Kick">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        `).join('');
+        list.querySelectorAll('.kick-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            global.SoundFX.playClick();
+            global.Network.kickPlayer(btn.getAttribute('data-kick'));
+          });
+        });
+      },
+      onPeerRemoved: (peerId) => {
+        snakes = snakes.filter(s => s.id !== peerId);
+      },
+      onLobbyState: (msg) => {
+        const list = document.getElementById('clientLobbyPlayersList');
+        if (!list) return;
+        const hostChip = `<div class="peer-chip">${escapeHtml(msg.hostName || 'Host')} (${global.I18N.t('hostBadge')})</div>`;
+        const peerChips = (msg.peers || []).map(p => `<div class="peer-chip">${escapeHtml(p.name)}</div>`).join('');
+        list.innerHTML = hostChip + peerChips;
+      },
+      onKicked: () => {
+        running = false;
+        global.SoundFX.stopBoost();
+        isConnecting = false;
+        showScreen('joinScreen');
+        document.getElementById('joinScanPanel')?.classList.remove('hidden');
+        document.getElementById('clientLobbyPanel')?.classList.add('hidden');
+        document.getElementById('joinStatusText').textContent = global.I18N.t('kickedByHost');
       },
       onRemoteInput: (msg) => {
         const s = snakes.find(x => x.id === msg.id);
@@ -983,6 +1025,8 @@
     status.textContent = global.I18N.t('connecting');
     try {
       await global.Network.joinServer(ip, getPlayerName(), selectedSkin);
+      document.getElementById('joinScanPanel')?.classList.add('hidden');
+      document.getElementById('clientLobbyPanel')?.classList.remove('hidden');
       status.textContent = global.I18N.t('connectedWait');
     } catch (e) {
       isConnecting = false;

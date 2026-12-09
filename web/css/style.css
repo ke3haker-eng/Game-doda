@@ -614,3 +614,27 @@ html, body {
 
 .go-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
 .go-stat-box { padding: 10px; border-radius: 10px; background: var(--input-bg); border: 1px solid var(--border); }
+
+.peer-chip-kick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 229, 255, 0.16);
+  border: 1px solid var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.kick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 42, 122, 0.85);
+  color: #fff;
+  cursor: pointer;
+}

@@ -77,7 +77,11 @@
       powerDouble: 'نقاط 2x',
       powerMagnet: 'مغناطيس',
       gfxSmooth: 'فائق السلاسة',
-      gfxHigh: 'عالي الدقة'
+      gfxHigh: 'عالي الدقة',
+      joinedRoomBadge: 'تم الدخول إلى الغرفة — بانتظار المضيف',
+      leaveRoom: 'مغادرة الغرفة',
+      kickedByHost: 'تمت إزالتك من الغرفة بواسطة المضيف',
+      hostBadge: 'المضيف'
     },
     en: {
       gameTitle: 'SerpentArena 3D',
@@ -154,7 +158,11 @@
       powerDouble: '2x Score',
       powerMagnet: 'Magnet',
       gfxSmooth: 'Ultra Smooth',
-      gfxHigh: 'High Quality'
+      gfxHigh: 'High Quality',
+      joinedRoomBadge: 'Joined Room — Waiting for Host',
+      leaveRoom: 'Leave Room',
+      kickedByHost: 'You were removed from the room by the host',
+      hostBadge: 'Host'
     }
   };
 

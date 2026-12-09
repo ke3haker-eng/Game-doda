@@ -6,21 +6,33 @@
 
   let ws = null;
   let role = 'solo';
-  let myClientId = null;
+  let myClientId = getOrCreateDeviceId();
   let hostRunning = false;
+  let hostDisplayName = 'Host';
   let connectedPeers = new Map();
   let callbacks = {};
 
-  function setCallbacks(cb) {
-    callbacks = cb || {};
+  function getOrCreateDeviceId() {
+    try {
+      let id = localStorage.getItem('sa_device_id');
+      if (!id) {
+        id = 'p_' + Math.random().toString(36).slice(2, 9);
+        localStorage.setItem('sa_device_id', id);
+      }
+      return id;
+    } catch (e) {
+      return 'p_' + Math.random().toString(36).slice(2, 9);
+    }
   }
 
+  function setCallbacks(cb) { callbacks = cb || {}; }
   function getRole() { return role; }
   function getMyId() { return myClientId; }
 
   function startHostServer(hostName) {
+    hostDisplayName = hostName || 'Host';
     if (global.AndroidBridge && global.AndroidBridge.startHotspotServer) {
-      const res = global.AndroidBridge.startHotspotServer(DEFAULT_PORT, hostName || 'Host');
+      const res = global.AndroidBridge.startHotspotServer(DEFAULT_PORT, hostDisplayName);
       hostRunning = (res === 'OK' || res === 'ALREADY_RUNNING' || res === true);
     } else if (global.DesktopBridge && global.DesktopBridge.startLanServer) {
       global.DesktopBridge.startLanServer(DEFAULT_PORT);
@@ -44,9 +56,17 @@
     connectedPeers.clear();
   }
 
+  function leaveServer() {
+    if (role === 'client') {
+      send({ type: 'leave', id: myClientId });
+    }
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+    role = 'solo';
+  }
+
   function connectAsHostClient() {
     role = 'host';
-    myClientId = 'host_' + Math.random().toString(36).slice(2, 7);
+    myClientId = 'host_' + getOrCreateDeviceId();
     connectedPeers.clear();
     try {
       ws = new WebSocket(`ws://127.0.0.1:${DEFAULT_PORT}`);
@@ -57,6 +77,24 @@
     } catch (e) {
       if (callbacks.onHostReady) callbacks.onHostReady();
     }
+  }
+
+  function broadcastLobbyState() {
+    if (role !== 'host') return;
+    send({
+      type: 'lobby_state',
+      hostName: hostDisplayName,
+      peers: Array.from(connectedPeers.values())
+    });
+  }
+
+  function kickPlayer(targetId) {
+    if (role !== 'host' || !connectedPeers.has(targetId)) return;
+    connectedPeers.delete(targetId);
+    send({ type: 'kick', targetId });
+    broadcastLobbyState();
+    if (callbacks.onPeersChanged) callbacks.onPeersChanged(Array.from(connectedPeers.values()));
+    if (callbacks.onPeerRemoved) callbacks.onPeerRemoved(targetId);
   }
 
   async function discoverServers() {
@@ -71,11 +109,7 @@
               if (typeof item === 'string') {
                 rooms.set(item, { ip: item, name: 'Arena Room', players: 1 });
               } else if (item && item.ip) {
-                rooms.set(item.ip, {
-                  ip: item.ip,
-                  name: item.name || 'Arena Room',
-                  players: item.players || 1
-                });
+                rooms.set(item.ip, { ip: item.ip, name: item.name || 'Arena Room', players: item.players || 1 });
               }
             });
           }
@@ -85,13 +119,10 @@
 
     if (rooms.size === 0) {
       const checks = CANDIDATE_IPS.map(ip => probeWebSocket(ip, DEFAULT_PORT, 750).then(ok => {
-        if (ok && !rooms.has(ip)) {
-          rooms.set(ip, { ip, name: 'Arena Room', players: 1 });
-        }
+        if (ok && !rooms.has(ip)) rooms.set(ip, { ip, name: 'Arena Room', players: 1 });
       }));
       await Promise.all(checks);
     }
-
     return Array.from(rooms.values());
   }
 
@@ -100,44 +131,26 @@
       let done = false;
       let sock = null;
       const timer = setTimeout(() => {
-        if (!done) {
-          done = true;
-          try { if (sock) sock.close(); } catch (e) {}
-          resolve(false);
-        }
+        if (!done) { done = true; try { if (sock) sock.close(); } catch (e) {} resolve(false); }
       }, timeoutMs);
 
       try {
         sock = new WebSocket(`ws://${ip}:${port}`);
-        sock.onopen = () => {
-          if (!done) {
-            done = true;
-            clearTimeout(timer);
-            try { sock.close(); } catch (e) {}
-            resolve(true);
-          }
-        };
-        sock.onerror = () => {
-          if (!done) {
-            done = true;
-            clearTimeout(timer);
-            resolve(false);
-          }
-        };
+        sock.onopen = () => { if (!done) { done = true; clearTimeout(timer); try { sock.close(); } catch (e) {} resolve(true); } };
+        sock.onerror = () => { if (!done) { done = true; clearTimeout(timer); resolve(false); } };
       } catch (e) {
-        if (!done) {
-          done = true;
-          clearTimeout(timer);
-          resolve(false);
-        }
+        if (!done) { done = true; clearTimeout(timer); resolve(false); }
       }
     });
   }
 
   function joinServer(ip, playerName, skinId) {
+    if (ws && ws.readyState === WebSocket.OPEN && role === 'client') {
+      return Promise.resolve(true);
+    }
     if (ws) { try { ws.close(); } catch (e) {} ws = null; }
     role = 'client';
-    myClientId = 'p_' + Math.random().toString(36).slice(2, 8);
+    myClientId = getOrCreateDeviceId();
     const cleanIp = ip.trim().replace(/^ws:\/\//, '').split(':')[0];
 
     return new Promise((resolve, reject) => {
@@ -145,11 +158,7 @@
       try {
         ws = new WebSocket(`ws://${cleanIp}:${DEFAULT_PORT}`);
         const timer = setTimeout(() => {
-          if (!settled) {
-            settled = true;
-            try { ws.close(); } catch (e) {}
-            reject(new Error('timeout'));
-          }
+          if (!settled) { settled = true; try { ws.close(); } catch (e) {} reject(new Error('timeout')); }
         }, 4000);
 
         ws.onopen = () => {
@@ -159,12 +168,8 @@
           resolve(true);
         };
         ws.onmessage = (evt) => handleMessage(evt.data);
-        ws.onerror = () => {
-          if (!settled) { clearTimeout(timer); settled = true; reject(new Error('error')); }
-        };
-        ws.onclose = () => {
-          if (callbacks.onDisconnected) callbacks.onDisconnected();
-        };
+        ws.onerror = () => { if (!settled) { clearTimeout(timer); settled = true; reject(new Error('error')); } };
+        ws.onclose = () => { if (callbacks.onDisconnected) callbacks.onDisconnected(); };
       } catch (e) {
         if (!settled) { settled = true; reject(e); }
       }
@@ -177,18 +182,33 @@
     if (!msg || !msg.type) return;
 
     if (role === 'host') {
-      if (msg.type === 'join' && msg.id !== myClientId) {
+      if (msg.type === 'join' && msg.id && msg.id !== myClientId) {
+        const isNew = !connectedPeers.has(msg.id);
         connectedPeers.set(msg.id, { id: msg.id, name: msg.name || 'Player', skin: msg.skin || 'neon' });
+        broadcastLobbyState();
         if (callbacks.onPeersChanged) callbacks.onPeersChanged(Array.from(connectedPeers.values()));
-        if (callbacks.onPeerJoined) callbacks.onPeerJoined(connectedPeers.get(msg.id));
+        if (isNew && callbacks.onPeerJoined) callbacks.onPeerJoined(connectedPeers.get(msg.id));
+      } else if (msg.type === 'leave' && msg.id) {
+        connectedPeers.delete(msg.id);
+        broadcastLobbyState();
+        if (callbacks.onPeersChanged) callbacks.onPeersChanged(Array.from(connectedPeers.values()));
+        if (callbacks.onPeerRemoved) callbacks.onPeerRemoved(msg.id);
       } else if (msg.type === 'input' && msg.id !== myClientId) {
         if (callbacks.onRemoteInput) callbacks.onRemoteInput(msg);
       } else if (msg.type === 'respawn' && msg.id !== myClientId) {
         if (callbacks.onRemoteRespawn) callbacks.onRemoteRespawn(msg);
       }
     } else if (role === 'client') {
-      if (msg.type === 'start' && callbacks.onMatchStart) callbacks.onMatchStart(msg);
-      else if (msg.type === 'state' && callbacks.onWorldState) callbacks.onWorldState(msg);
+      if (msg.type === 'lobby_state' && callbacks.onLobbyState) {
+        callbacks.onLobbyState(msg);
+      } else if (msg.type === 'kick' && msg.targetId === myClientId) {
+        leaveServer();
+        if (callbacks.onKicked) callbacks.onKicked();
+      } else if (msg.type === 'start' && callbacks.onMatchStart) {
+        callbacks.onMatchStart(msg);
+      } else if (msg.type === 'state' && callbacks.onWorldState) {
+        callbacks.onWorldState(msg);
+      }
     }
   }
 
@@ -213,6 +233,8 @@
     setSolo,
     startHostServer,
     stopHostServer,
+    leaveServer,
+    kickPlayer,
     discoverServers,
     joinServer,
     broadcastMatchStart,

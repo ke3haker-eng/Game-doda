@@ -1,6 +1,6 @@
 {
   "name": "serpent-arena-3d",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "SerpentArena 3D Desktop Edition",
   "main": "main.js",
   "scripts": {
