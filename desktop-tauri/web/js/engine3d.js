@@ -1,15 +1,9 @@
 (function (global) {
   'use strict';
 
-  // Minimal 4x4 Matrix math (Column-major for WebGL)
   const Mat4 = {
     create() {
       return new Float32Array(16);
-    },
-    identity(out) {
-      out.fill(0);
-      out[0] = out[5] = out[10] = out[15] = 1;
-      return out;
     },
     perspective(out, fovy, aspect, near, far) {
       const f = 1.0 / Math.tan(fovy / 2);
@@ -66,12 +60,13 @@
   };
 
   class Engine3D {
-    constructor(glCanvas, labelCanvas) {
+    constructor(glCanvas, labelCanvas, isPreview) {
       this.canvas = glCanvas;
       this.labelCanvas = labelCanvas;
       this.labelCtx = labelCanvas ? labelCanvas.getContext('2d') : null;
+      this.isPreview = !!isPreview;
       this.gl = glCanvas.getContext('webgl', {
-        alpha: false,
+        alpha: !!isPreview,
         antialias: true,
         powerPreference: 'high-performance'
       }) || glCanvas.getContext('experimental-webgl');
@@ -101,7 +96,6 @@
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
 
-      // 1. Arena Floor Shader (Hexagonal Grid + Glowing Boundary)
       const floorVS = `
         attribute vec3 aPos;
         uniform mat4 uVP;
@@ -138,7 +132,7 @@
           float radial = clamp(dist / uRadius, 0.0, 1.2);
 
           vec3 baseDark = mix(vec3(0.045, 0.075, 0.14), vec3(0.02, 0.035, 0.07), radial);
-          vec3 lineDark = vec3(0.0, 0.72, 0.92) * 0.22;
+          vec3 lineDark = vec3(0.0, 0.72, 0.92) * 0.24;
 
           vec3 baseLight = mix(vec3(0.70, 0.87, 0.92), vec3(0.55, 0.77, 0.84), radial);
           vec3 lineLight = vec3(0.92, 0.98, 1.0) * 0.32;
@@ -147,17 +141,14 @@
           vec3 lineCol = mix(lineLight, lineDark, uDark);
           vec3 col = baseCol + lineCol * hexEdge;
 
-          // Subtle hex center highlight
-          float hexFill = smoothstep(0.48, 0.1, d) * 0.035;
+          float hexFill = smoothstep(0.48, 0.1, d) * 0.038;
           col += mix(vec3(1.0), vec3(0.0, 0.85, 1.0), uDark) * hexFill;
 
-          // Arena Perimeter Neon Ring
           float ringDist = abs(dist - uRadius);
           float ring = exp(-ringDist * 0.085) * (0.85 + 0.15 * sin(uTime * 4.0));
           vec3 ringColor = mix(vec3(1.0, 0.22, 0.35), vec3(0.0, 0.95, 1.0), step(dist, uRadius) * 0.35);
           col = mix(col, ringColor, clamp(ring, 0.0, 1.0));
 
-          // Outside arena void
           if (dist > uRadius) {
             float outsideFade = smoothstep(uRadius, uRadius + 80.0, dist);
             vec3 voidCol = mix(vec3(0.32, 0.45, 0.52), vec3(0.015, 0.02, 0.04), uDark);
@@ -169,19 +160,23 @@
       `;
       this.floorProg = this.createProgram(floorVS, floorFS);
 
-      // 2. 3D Lit Mesh Shader (Blinn-Phong + Specular + Rim + Emissive)
       const meshVS = `
         attribute vec3 aPos;
         attribute vec3 aNorm;
         uniform mat4 uVP;
         uniform vec3 uTranslation;
         uniform vec3 uScale;
+        uniform float uRotY;
         varying vec3 vNormal;
         varying vec3 vWorldPos;
         void main() {
-          vec3 worldPos = aPos * uScale + uTranslation;
+          float c = cos(uRotY);
+          float s = sin(uRotY);
+          vec3 rp = vec3(aPos.x * c - aPos.z * s, aPos.y, aPos.x * s + aPos.z * c);
+          vec3 rn = vec3(aNorm.x * c - aNorm.z * s, aNorm.y, aNorm.x * s + aNorm.z * c);
+          vec3 worldPos = rp * uScale + uTranslation;
           vWorldPos = worldPos;
-          vNormal = normalize(aNorm / max(uScale, vec3(0.001)));
+          vNormal = normalize(rn / max(uScale, vec3(0.001)));
           gl_Position = uVP * vec4(worldPos, 1.0);
         }
       `;
@@ -202,11 +197,11 @@
           vec3 H = normalize(L + V);
 
           float diff = max(dot(N, L), 0.0);
-          float backDiff = max(dot(N, vec3(-0.4, 0.3, -0.5)), 0.0) * 0.25;
-          float spec = pow(max(dot(N, H), 0.0), 36.0) * 0.58;
-          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6) * uRim;
+          float backDiff = max(dot(N, vec3(-0.4, 0.3, -0.5)), 0.0) * 0.28;
+          float spec = pow(max(dot(N, H), 0.0), 40.0) * 0.68;
+          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.4) * uRim;
 
-          float ambient = mix(0.48, 0.32, uDark);
+          float ambient = mix(0.48, 0.34, uDark);
           vec3 lit = uColor * (ambient + diff * 0.72 + backDiff) + vec3(1.0) * spec;
           lit += uColor * rim + uEmissive;
 
@@ -217,7 +212,9 @@
 
       this.floorMesh = this.buildPlane(7200);
       this.sphereMesh = this.buildSphere(16, 12);
+      this.gemMesh = this.buildGem();
       this.crownMesh = this.buildCrown();
+      this.ringMesh = this.buildTorus(1.0, 0.22, 16, 8);
     }
 
     createProgram(vsSrc, fsSrc) {
@@ -241,12 +238,8 @@
       const gl = this.gl;
       const h = size / 2;
       const verts = new Float32Array([
-        -h, 0, -h,
-        -h, 0,  h,
-         h, 0,  h,
-        -h, 0, -h,
-         h, 0,  h,
-         h, 0, -h
+        -h, 0, -h, -h, 0, h, h, 0, h,
+        -h, 0, -h, h, 0, h, h, 0, -h
       ]);
       const buf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -264,7 +257,6 @@
         const theta = (lat * Math.PI) / latBands;
         const sinTheta = Math.sin(theta);
         const cosTheta = Math.cos(theta);
-
         for (let lon = 0; lon <= longBands; lon++) {
           const phi = (lon * 2 * Math.PI) / longBands;
           const x = Math.cos(phi) * sinTheta;
@@ -299,6 +291,88 @@
       return { posBuf, normBuf, idxBuf, count: indices.length };
     }
 
+    // Faceted 3D Hexagonal Gem Crystal for Food
+    buildGem() {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      const sides = 6;
+      const rMid = 1.0;
+      const yTop = 1.35;
+      const yMid = 0.25;
+      const yBot = -1.1;
+
+      const addTri = (a, b, c) => {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy;
+        let ny = uz * vx - ux * vz;
+        let nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        positions.push(...a, ...b, ...c);
+        normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+      };
+
+      for (let i = 0; i < sides; i++) {
+        const a0 = (i / sides) * Math.PI * 2;
+        const a1 = ((i + 1) / sides) * Math.PI * 2;
+        const p0 = [Math.cos(a0) * rMid, yMid, Math.sin(a0) * rMid];
+        const p1 = [Math.cos(a1) * rMid, yMid, Math.sin(a1) * rMid];
+        const top = [0, yTop, 0];
+        const bot = [0, yBot, 0];
+        addTri(top, p1, p0);
+        addTri(bot, p0, p1);
+      }
+
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+
+      return { posBuf, normBuf, count: positions.length / 3 };
+    }
+
+    buildTorus(R, r, segR, segr) {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      const indices = [];
+      for (let i = 0; i <= segR; i++) {
+        const u = (i / segR) * Math.PI * 2;
+        const cu = Math.cos(u), su = Math.sin(u);
+        for (let j = 0; j <= segr; j++) {
+          const v = (j / segr) * Math.PI * 2;
+          const cv = Math.cos(v), sv = Math.sin(v);
+          const x = (R + r * cv) * cu;
+          const y = r * sv;
+          const z = (R + r * cv) * su;
+          positions.push(x, y, z);
+          normals.push(cv * cu, sv, cv * su);
+        }
+      }
+      for (let i = 0; i < segR; i++) {
+        for (let j = 0; j < segr; j++) {
+          const a = i * (segr + 1) + j;
+          const b = (i + 1) * (segr + 1) + j;
+          indices.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      const idxBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+      return { posBuf, normBuf, idxBuf, count: indices.length };
+    }
+
     buildCrown() {
       const gl = this.gl;
       const positions = [];
@@ -313,35 +387,30 @@
         const p1 = [Math.cos(a1) * r * 1.15, 1.35, Math.sin(a1) * r * 1.15];
         const p2 = [Math.cos(a2) * r, 0, Math.sin(a2) * r];
         const nx = Math.cos(a1), nz = Math.sin(a1);
-        positions.push(...p0, ...p2, ...p1);
-        normals.push(nx, 0.3, nz, nx, 0.3, nz, nx, 0.3, nz);
-        // Back face so visible from all angles
-        positions.push(...p0, ...p1, ...p2);
-        normals.push(-nx, 0.3, -nz, -nx, 0.3, -nz, -nx, 0.3, -nz);
+        positions.push(...p0, ...p2, ...p1, ...p0, ...p1, ...p2);
+        normals.push(nx, 0.3, nz, nx, 0.3, nz, nx, 0.3, nz, -nx, 0.3, -nz, -nx, 0.3, -nz, -nx, 0.3, -nz);
       }
       const posBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
-
       const normBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
-
       return { posBuf, normBuf, count: positions.length / 3 };
     }
 
     resize() {
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = this.canvas.clientWidth || window.innerWidth;
-      const h = this.canvas.clientHeight || window.innerHeight;
+      const w = this.canvas.clientWidth || (this.isPreview ? 320 : window.innerWidth);
+      const h = this.canvas.clientHeight || (this.isPreview ? 240 : window.innerHeight);
       if (this.width !== w || this.height !== h) {
         this.width = w;
         this.height = h;
-        this.canvas.width = Math.floor(w * this.dpr);
-        this.canvas.height = Math.floor(h * this.dpr);
+        this.canvas.width = Math.max(1, Math.floor(w * this.dpr));
+        this.canvas.height = Math.max(1, Math.floor(h * this.dpr));
         if (this.labelCanvas) {
-          this.labelCanvas.width = Math.floor(w * this.dpr);
-          this.labelCanvas.height = Math.floor(h * this.dpr);
+          this.labelCanvas.width = this.canvas.width;
+          this.labelCanvas.height = this.canvas.height;
         }
       }
       if (this.gl) {
@@ -359,11 +428,9 @@
       this.camTarget[2] += (targetZ - this.camTarget[2]) * lerp;
       this.camZoom += (zoom - this.camZoom) * (1 - Math.exp(-3 * dt));
 
-      const height = 430 * this.camZoom;
-      const zOffset = 185 * this.camZoom;
       this.camPos[0] = this.camTarget[0];
-      this.camPos[1] = height;
-      this.camPos[2] = this.camTarget[2] + zOffset;
+      this.camPos[1] = 430 * this.camZoom;
+      this.camPos[2] = this.camTarget[2] + 185 * this.camZoom;
 
       const aspect = this.width / Math.max(1, this.height);
       Mat4.perspective(this.projMatrix, (48 * Math.PI) / 180, aspect, 10, 4500);
@@ -377,12 +444,103 @@
       const y = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
       const w = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
       if (w <= 0.01) return null;
-      const ndcX = x / w;
-      const ndcY = y / w;
       return {
-        x: (ndcX * 0.5 + 0.5) * this.width,
-        y: (0.5 - ndcY * 0.5) * this.height
+        x: ((x / w) * 0.5 + 0.5) * this.width,
+        y: (0.5 - (y / w) * 0.5) * this.height
       };
+    }
+
+    bindMeshAttributes(mesh, posLoc, normLoc) {
+      const gl = this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.posBuf);
+      gl.enableVertexAttribArray(posLoc);
+      gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf);
+      gl.enableVertexAttribArray(normLoc);
+      gl.vertexAttribPointer(normLoc, 3, gl.FLOAT, false, 0, 0);
+    }
+
+    // Live 3D Lobby Snake Showcase
+    renderPreview(skinFn, dt) {
+      const gl = this.gl;
+      if (!gl) return;
+      this.time += dt;
+      this.resize();
+
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const aspect = this.width / Math.max(1, this.height);
+      this.camPos = [0, 145, 130];
+      this.camTarget = [0, 8, 0];
+      Mat4.perspective(this.projMatrix, (42 * Math.PI) / 180, aspect, 5, 1000);
+      Mat4.lookAt(this.viewMatrix, this.camPos, this.camTarget, [0, 1, 0]);
+      Mat4.multiply(this.vpMatrix, this.projMatrix, this.viewMatrix);
+
+      gl.useProgram(this.meshProg);
+      const posLoc = gl.getAttribLocation(this.meshProg, 'aPos');
+      const normLoc = gl.getAttribLocation(this.meshProg, 'aNorm');
+      const uVP = gl.getUniformLocation(this.meshProg, 'uVP');
+      const uTrans = gl.getUniformLocation(this.meshProg, 'uTranslation');
+      const uScale = gl.getUniformLocation(this.meshProg, 'uScale');
+      const uRotY = gl.getUniformLocation(this.meshProg, 'uRotY');
+      const uColor = gl.getUniformLocation(this.meshProg, 'uColor');
+      const uEmissive = gl.getUniformLocation(this.meshProg, 'uEmissive');
+      const uCamPos = gl.getUniformLocation(this.meshProg, 'uCamPos');
+      const uDark = gl.getUniformLocation(this.meshProg, 'uDark');
+      const uRim = gl.getUniformLocation(this.meshProg, 'uRim');
+
+      gl.uniformMatrix4fv(uVP, false, this.vpMatrix);
+      gl.uniform3fv(uCamPos, this.camPos);
+      gl.uniform1f(uDark, this.darkMode ? 1.0 : 0.0);
+      gl.uniform1f(uRotY, 0);
+      gl.uniform1f(uRim, 0.55);
+
+      this.bindMeshAttributes(this.sphereMesh, posLoc, normLoc);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereMesh.idxBuf);
+
+      const segCount = 22;
+      const pts = [];
+      for (let i = 0; i < segCount; i++) {
+        const t = this.time * 2.4 - i * 0.22;
+        const x = Math.sin(t) * 58;
+        const z = Math.sin(t * 2.0) * 26;
+        pts.push({ x, z });
+      }
+
+      for (let i = segCount - 1; i >= 0; i--) {
+        const p = pts[i];
+        const taper = i > segCount - 5 ? 0.6 + 0.4 * ((segCount - i) / 5) : (i === 0 ? 1.15 : 1.0);
+        const r = 11.0 * taper;
+        const col = skinFn(i, this.time);
+        gl.uniform3f(uTrans, p.x, r * 0.9, p.z);
+        gl.uniform3f(uScale, r, r * 0.92, r);
+        gl.uniform3fv(uColor, col);
+        gl.uniform3f(uEmissive, col[0] * 0.16, col[1] * 0.16, col[2] * 0.16);
+        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+
+      // Preview Eyes on Head
+      const h0 = pts[0];
+      const h1 = pts[1];
+      const ang = Math.atan2(h0.z - h1.z, h0.x - h1.x);
+      const cosA = Math.cos(ang), sinA = Math.sin(ang);
+      const hr = 12.6;
+      for (let side = -1; side <= 1; side += 2) {
+        const ex = h0.x + cosA * hr * 0.58 - sinA * hr * 0.48 * side;
+        const ez = h0.z + sinA * hr * 0.58 + cosA * hr * 0.48 * side;
+        gl.uniform3f(uTrans, ex, hr * 1.35, ez);
+        gl.uniform3f(uScale, 4.2, 4.2, 4.2);
+        gl.uniform3f(uColor, 1, 1, 1);
+        gl.uniform3f(uEmissive, 0.2, 0.2, 0.2);
+        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+
+        gl.uniform3f(uTrans, ex + cosA * 1.9, hr * 1.45, ez + sinA * 1.9);
+        gl.uniform3f(uScale, 2.3, 2.3, 2.3);
+        gl.uniform3f(uColor, 0.05, 0.06, 0.1);
+        gl.uniform3f(uEmissive, 0, 0, 0);
+        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
     }
 
     render(state, dt) {
@@ -399,7 +557,7 @@
       }
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      // 1. Draw Arena Floor
+      // 1. Arena Floor
       gl.useProgram(this.floorProg);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.floorMesh.buf);
       const fPosLoc = gl.getAttribLocation(this.floorProg, 'aPos');
@@ -411,13 +569,14 @@
       gl.uniform1f(gl.getUniformLocation(this.floorProg, 'uDark'), darkVal);
       gl.drawArrays(gl.TRIANGLES, 0, this.floorMesh.count);
 
-      // 2. Setup 3D Mesh Shader for Spheres (Pellets, Snakes, Particles)
+      // Setup 3D Mesh Shader
       gl.useProgram(this.meshProg);
       const mPosLoc = gl.getAttribLocation(this.meshProg, 'aPos');
       const mNormLoc = gl.getAttribLocation(this.meshProg, 'aNorm');
       const uVP = gl.getUniformLocation(this.meshProg, 'uVP');
       const uTrans = gl.getUniformLocation(this.meshProg, 'uTranslation');
       const uScale = gl.getUniformLocation(this.meshProg, 'uScale');
+      const uRotY = gl.getUniformLocation(this.meshProg, 'uRotY');
       const uColor = gl.getUniformLocation(this.meshProg, 'uColor');
       const uEmissive = gl.getUniformLocation(this.meshProg, 'uEmissive');
       const uCamPos = gl.getUniformLocation(this.meshProg, 'uCamPos');
@@ -428,37 +587,60 @@
       gl.uniform3fv(uCamPos, this.camPos);
       gl.uniform1f(uDark, darkVal);
 
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.sphereMesh.posBuf);
-      gl.enableVertexAttribArray(mPosLoc);
-      gl.vertexAttribPointer(mPosLoc, 3, gl.FLOAT, false, 0, 0);
-
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.sphereMesh.normBuf);
-      gl.enableVertexAttribArray(mNormLoc);
-      gl.vertexAttribPointer(mNormLoc, 3, gl.FLOAT, false, 0, 0);
-
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereMesh.idxBuf);
-
-      const viewRange = 650 * this.camZoom;
+      const viewRange = 680 * this.camZoom;
       const cx = this.camTarget[0];
       const cz = this.camTarget[2];
 
-      // Draw Pellets (cull off-screen)
-      gl.uniform1f(uRim, 0.35);
+      // 2. Draw Rotating 3D Gem Crystals (Upgraded Food!)
+      this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
+      gl.uniform1f(uRim, 0.45);
       for (let i = 0; i < state.pellets.length; i++) {
         const p = state.pellets[i];
         if (Math.abs(p.x - cx) > viewRange || Math.abs(p.z - cz) > viewRange) continue;
-        const pulse = 1.0 + 0.16 * Math.sin(this.time * 5.0 + p.phase);
+        const pulse = 1.0 + 0.18 * Math.sin(this.time * 4.5 + p.phase);
         const r = p.radius * pulse;
-        const bob = r + 2.5 + Math.sin(this.time * 3.5 + p.phase) * 1.8;
+        const bob = r * 1.15 + 3.5 + Math.sin(this.time * 3.2 + p.phase) * 2.2;
         gl.uniform3f(uTrans, p.x, bob, p.z);
         gl.uniform3f(uScale, r, r, r);
+        gl.uniform1f(uRotY, this.time * 2.2 + p.phase);
         gl.uniform3fv(uColor, p.color);
-        gl.uniform3f(uEmissive, p.color[0] * 0.42, p.color[1] * 0.42, p.color[2] * 0.42);
-        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+        gl.uniform3f(uEmissive, p.color[0] * 0.45, p.color[1] * 0.45, p.color[2] * 0.45);
+        gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
       }
 
-      // Draw Particles
-      gl.uniform1f(uRim, 0.2);
+      // 3. Draw Scattered Power-Ups (Crystal + Orbiting Halo Ring)
+      if (state.powerups && state.powerups.length > 0) {
+        for (let i = 0; i < state.powerups.length; i++) {
+          const pw = state.powerups[i];
+          if (Math.abs(pw.x - cx) > viewRange || Math.abs(pw.z - cz) > viewRange) continue;
+          const bob = 18 + Math.sin(this.time * 3.8 + i) * 4.0;
+          const col = pw.type === 'speed' ? [0.0, 0.95, 1.0]
+            : (pw.type === 'double' ? [1.0, 0.84, 0.1] : [0.95, 0.2, 0.95]);
+
+          this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
+          gl.uniform3f(uTrans, pw.x, bob, pw.z);
+          gl.uniform3f(uScale, 13, 15, 13);
+          gl.uniform1f(uRotY, this.time * 3.5);
+          gl.uniform3fv(uColor, col);
+          gl.uniform3f(uEmissive, col[0] * 0.65, col[1] * 0.65, col[2] * 0.65);
+          gl.uniform1f(uRim, 0.85);
+          gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
+
+          this.bindMeshAttributes(this.ringMesh, mPosLoc, mNormLoc);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
+          gl.uniform3f(uTrans, pw.x, 8, pw.z);
+          gl.uniform3f(uScale, 20, 8, 20);
+          gl.uniform1f(uRotY, -this.time * 2.5);
+          gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+
+      // 4. Draw Spheres: Particles & Snakes
+      this.bindMeshAttributes(this.sphereMesh, mPosLoc, mNormLoc);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereMesh.idxBuf);
+      gl.uniform1f(uRotY, 0);
+      gl.uniform1f(uRim, 0.25);
+
       for (let i = 0; i < state.particles.length; i++) {
         const pt = state.particles[i];
         if (Math.abs(pt.x - cx) > viewRange || Math.abs(pt.z - cz) > viewRange) continue;
@@ -470,7 +652,6 @@
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
       }
 
-      // Draw Snakes
       const labelQueue = [];
       for (let sIdx = 0; sIdx < state.snakes.length; sIdx++) {
         const s = state.snakes[sIdx];
@@ -478,10 +659,10 @@
 
         const segs = s.segments;
         const r = s.radius;
-        const boostGlow = s.boosting ? 0.35 : 0.0;
-        gl.uniform1f(uRim, s.boosting ? 0.85 : 0.28);
+        const hasSpeed = s.buffSpeed > 0;
+        const boostGlow = (s.boosting || hasSpeed) ? 0.36 : 0.0;
+        gl.uniform1f(uRim, (s.boosting || hasSpeed) ? 0.9 : 0.3);
 
-        // Draw body segments from tail to head
         for (let i = segs.length - 1; i >= 1; i--) {
           const seg = segs[i];
           if (Math.abs(seg.x - cx) > viewRange + 80 || Math.abs(seg.z - cz) > viewRange + 80) continue;
@@ -495,7 +676,6 @@
           gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
         }
 
-        // Draw Head
         const head = segs[0];
         if (Math.abs(head.x - cx) <= viewRange + 80 && Math.abs(head.z - cz) <= viewRange + 80) {
           const hr = r * 1.12;
@@ -506,36 +686,26 @@
           gl.uniform3f(uEmissive, hCol[0] * (boostGlow + 0.08), hCol[1] * (boostGlow + 0.08), hCol[2] * (boostGlow + 0.08));
           gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
 
-          // Draw 3D Eyes
-          const cosA = Math.cos(s.angle);
-          const sinA = Math.sin(s.angle);
-          const eyeFwd = hr * 0.62;
-          const eyeSide = hr * 0.48;
-          const eyeY = hr * 1.38;
-          const eyeR = hr * 0.34;
-          const pupilR = eyeR * 0.56;
+          const cosA = Math.cos(s.angle), sinA = Math.sin(s.angle);
+          const eyeFwd = hr * 0.62, eyeSide = hr * 0.48, eyeY = hr * 1.38;
+          const eyeR = hr * 0.34, pupilR = eyeR * 0.56;
 
           for (let side = -1; side <= 1; side += 2) {
             const ex = head.x + cosA * eyeFwd - sinA * eyeSide * side;
             const ez = head.z + sinA * eyeFwd + cosA * eyeSide * side;
-            // White sclera
             gl.uniform3f(uTrans, ex, eyeY, ez);
             gl.uniform3f(uScale, eyeR, eyeR, eyeR);
             gl.uniform3f(uColor, 0.98, 0.98, 1.0);
             gl.uniform3f(uEmissive, 0.15, 0.15, 0.15);
             gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
 
-            // Dark pupil
-            const px = ex + cosA * (eyeR * 0.45);
-            const pz = ez + sinA * (eyeR * 0.45);
-            gl.uniform3f(uTrans, px, eyeY + eyeR * 0.1, pz);
+            gl.uniform3f(uTrans, ex + cosA * (eyeR * 0.45), eyeY + eyeR * 0.1, ez + sinA * (eyeR * 0.45));
             gl.uniform3f(uScale, pupilR, pupilR, pupilR);
             gl.uniform3f(uColor, 0.05, 0.06, 0.09);
             gl.uniform3f(uEmissive, 0.0, 0.0, 0.0);
             gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
           }
 
-          // Queue name label
           const screenPos = this.projectToScreen(head.x, hr * 2.4, head.z);
           if (screenPos) {
             labelQueue.push({
@@ -549,17 +719,13 @@
         }
       }
 
-      // Draw 3D Crown on #1 Leader
+      // 5. Crown on #1 Leader
       if (state.leaderId) {
         const leader = state.snakes.find(s => s.id === state.leaderId && s.alive);
         if (leader) {
           const head = leader.segments[0];
           if (Math.abs(head.x - cx) <= viewRange + 80 && Math.abs(head.z - cz) <= viewRange + 80) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.crownMesh.posBuf);
-            gl.vertexAttribPointer(mPosLoc, 3, gl.FLOAT, false, 0, 0);
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.crownMesh.normBuf);
-            gl.vertexAttribPointer(mNormLoc, 3, gl.FLOAT, false, 0, 0);
-
+            this.bindMeshAttributes(this.crownMesh, mPosLoc, mNormLoc);
             const cr = leader.radius * 0.85;
             gl.uniform3f(uTrans, head.x, leader.radius * 2.15 + Math.sin(this.time * 4) * 1.5, head.z);
             gl.uniform3f(uScale, cr, cr, cr);
@@ -571,7 +737,6 @@
         }
       }
 
-      // Draw 2D Nameplates
       this.renderLabels(labelQueue);
     }
 
@@ -584,7 +749,6 @@
       ctx.font = '700 13px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-
       for (let i = 0; i < labels.length; i++) {
         const l = labels[i];
         ctx.lineWidth = 3.5;

@@ -4,7 +4,10 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -17,7 +20,9 @@ class HotspotServer(private val port: Int = DEFAULT_PORT) {
 
     companion object {
         const val DEFAULT_PORT = 8765
+        const val DISCOVERY_PORT = 8766
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        private const val DISCOVER_REQ = "SERPENT_DISCOVER"
 
         fun getLocalIpv4Addresses(): List<String> {
             val result = mutableListOf<String>()
@@ -38,15 +43,24 @@ class HotspotServer(private val port: Int = DEFAULT_PORT) {
 
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
+    private var udpSocket: DatagramSocket? = null
+    private var hostDisplayName: String = "Host"
     private val clients = CopyOnWriteArrayList<ClientSession>()
 
     fun isRunning(): Boolean = running.get()
 
-    fun start(): Boolean {
+    fun setHostName(name: String) {
+        if (name.isNotBlank()) hostDisplayName = name.take(18)
+    }
+
+    fun start(hostName: String = "Host"): Boolean {
+        setHostName(hostName)
         if (running.get()) return true
         return try {
             serverSocket = ServerSocket(port)
             running.set(true)
+
+            // WebSocket Accept Thread
             Thread({
                 while (running.get()) {
                     try {
@@ -60,6 +74,9 @@ class HotspotServer(private val port: Int = DEFAULT_PORT) {
                     }
                 }
             }, "HotspotServer-Accept").start()
+
+            // UDP Discovery Responder Thread (Zero-IP Auto Discovery)
+            Thread({ runUdpDiscoveryResponder() }, "HotspotServer-UDP").start()
             true
         } catch (_: Exception) {
             running.set(false)
@@ -67,12 +84,35 @@ class HotspotServer(private val port: Int = DEFAULT_PORT) {
         }
     }
 
+    private fun runUdpDiscoveryResponder() {
+        try {
+            val sock = DatagramSocket(DISCOVERY_PORT)
+            sock.broadcast = true
+            udpSocket = sock
+            val buf = ByteArray(256)
+            while (running.get()) {
+                val packet = DatagramPacket(buf, buf.size)
+                sock.receive(packet)
+                val msg = String(packet.data, 0, packet.length, Charsets.UTF_8).trim()
+                if (msg == DISCOVER_REQ) {
+                    val reply = "SERPENT_HOST|$hostDisplayName|$port|${clients.size}".toByteArray(Charsets.UTF_8)
+                    val respPacket = DatagramPacket(reply, reply.size, packet.address, packet.port)
+                    sock.send(respPacket)
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { udpSocket?.close() } catch (_: Exception) {}
+            udpSocket = null
+        }
+    }
+
     fun stop() {
         running.set(false)
-        try {
-            serverSocket?.close()
-        } catch (_: Exception) {}
+        try { serverSocket?.close() } catch (_: Exception) {}
         serverSocket = null
+        try { udpSocket?.close() } catch (_: Exception) {}
+        udpSocket = null
         clients.forEach { it.close() }
         clients.clear()
     }
@@ -91,8 +131,8 @@ class HotspotServer(private val port: Int = DEFAULT_PORT) {
             while (running.get() && !session.socket.isClosed) {
                 val frame = readFrame(input) ?: break
                 when (frame.opcode) {
-                    0x8 -> break // Close
-                    0x9 -> writeFrame(output, 0xA, frame.payload) // Pong
+                    0x8 -> break
+                    0x9 -> writeFrame(output, 0xA, frame.payload)
                     0x1 -> {
                         val text = frame.payload.toString(Charsets.UTF_8)
                         broadcast(text, exclude = session)
@@ -241,9 +281,7 @@ class HotspotServer(private val port: Int = DEFAULT_PORT) {
     private class ClientSession(val socket: Socket) {
         val writeLock = Any()
         fun close() {
-            try {
-                socket.close()
-            } catch (_: Exception) {}
+            try { socket.close() } catch (_: Exception) {}
         }
     }
 }

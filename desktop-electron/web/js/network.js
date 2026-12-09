@@ -2,37 +2,25 @@
   'use strict';
 
   const DEFAULT_PORT = 8765;
-  const CANDIDATE_IPS = [
-    '192.168.43.1',
-    '192.168.49.1',
-    '192.168.137.1',
-    '192.168.1.1',
-    '192.168.0.1',
-    '127.0.0.1'
-  ];
+  const CANDIDATE_IPS = ['192.168.43.1', '192.168.49.1', '192.168.137.1', '127.0.0.1'];
 
   let ws = null;
-  let role = 'solo'; // 'solo' | 'host' | 'client'
+  let role = 'solo';
   let myClientId = null;
   let hostRunning = false;
-  let connectedPeers = new Map(); // id -> { id, name, skin }
+  let connectedPeers = new Map();
   let callbacks = {};
 
   function setCallbacks(cb) {
     callbacks = cb || {};
   }
 
-  function getRole() {
-    return role;
-  }
+  function getRole() { return role; }
+  function getMyId() { return myClientId; }
 
-  function getMyId() {
-    return myClientId;
-  }
-
-  function startHostServer() {
+  function startHostServer(hostName) {
     if (global.AndroidBridge && global.AndroidBridge.startHotspotServer) {
-      const res = global.AndroidBridge.startHotspotServer(DEFAULT_PORT);
+      const res = global.AndroidBridge.startHotspotServer(DEFAULT_PORT, hostName || 'Host');
       hostRunning = (res === 'OK' || res === 'ALREADY_RUNNING' || res === true);
     } else if (global.DesktopBridge && global.DesktopBridge.startLanServer) {
       global.DesktopBridge.startLanServer(DEFAULT_PORT);
@@ -40,17 +28,12 @@
     } else {
       hostRunning = true;
     }
-    if (hostRunning) {
-      connectAsHostClient();
-    }
+    if (hostRunning) connectAsHostClient();
     return hostRunning;
   }
 
   function stopHostServer() {
-    if (ws) {
-      try { ws.close(); } catch (e) {}
-      ws = null;
-    }
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
     if (global.AndroidBridge && global.AndroidBridge.stopHotspotServer) {
       global.AndroidBridge.stopHotspotServer();
     } else if (global.DesktopBridge && global.DesktopBridge.stopLanServer) {
@@ -61,29 +44,13 @@
     connectedPeers.clear();
   }
 
-  function getHostIps() {
-    try {
-      if (global.AndroidBridge && global.AndroidBridge.getLocalIpAddresses) {
-        const raw = global.AndroidBridge.getLocalIpAddresses();
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      }
-    } catch (e) {}
-    return ['192.168.43.1'];
-  }
-
   function connectAsHostClient() {
     role = 'host';
     myClientId = 'host_' + Math.random().toString(36).slice(2, 7);
     connectedPeers.clear();
-
     try {
       ws = new WebSocket(`ws://127.0.0.1:${DEFAULT_PORT}`);
-      ws.onopen = () => {
-        if (callbacks.onHostReady) callbacks.onHostReady();
-      };
+      ws.onopen = () => { if (callbacks.onHostReady) callbacks.onHostReady(); };
       ws.onmessage = (evt) => handleMessage(evt.data);
       ws.onerror = () => {};
       ws.onclose = () => {};
@@ -93,28 +60,39 @@
   }
 
   async function discoverServers() {
-    const found = new Set();
-    let candidates = [...CANDIDATE_IPS];
-
+    const rooms = new Map();
     try {
       if (global.AndroidBridge && global.AndroidBridge.discoverLanServers) {
         const nativeRes = global.AndroidBridge.discoverLanServers(DEFAULT_PORT);
         if (nativeRes) {
           const arr = JSON.parse(nativeRes);
           if (Array.isArray(arr)) {
-            arr.forEach(ip => {
-              if (!candidates.includes(ip)) candidates.unshift(ip);
+            arr.forEach(item => {
+              if (typeof item === 'string') {
+                rooms.set(item, { ip: item, name: 'Arena Room', players: 1 });
+              } else if (item && item.ip) {
+                rooms.set(item.ip, {
+                  ip: item.ip,
+                  name: item.name || 'Arena Room',
+                  players: item.players || 1
+                });
+              }
             });
           }
         }
       }
     } catch (e) {}
 
-    const checks = candidates.map(ip => probeWebSocket(ip, DEFAULT_PORT, 950).then(ok => {
-      if (ok) found.add(ip);
-    }));
-    await Promise.all(checks);
-    return Array.from(found);
+    if (rooms.size === 0) {
+      const checks = CANDIDATE_IPS.map(ip => probeWebSocket(ip, DEFAULT_PORT, 750).then(ok => {
+        if (ok && !rooms.has(ip)) {
+          rooms.set(ip, { ip, name: 'Arena Room', players: 1 });
+        }
+      }));
+      await Promise.all(checks);
+    }
+
+    return Array.from(rooms.values());
   }
 
   function probeWebSocket(ip, port, timeoutMs) {
@@ -157,10 +135,7 @@
   }
 
   function joinServer(ip, playerName, skinId) {
-    if (ws) {
-      try { ws.close(); } catch (e) {}
-      ws = null;
-    }
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
     role = 'client';
     myClientId = 'p_' + Math.random().toString(36).slice(2, 8);
     const cleanIp = ip.trim().replace(/^ws:\/\//, '').split(':')[0];
@@ -180,104 +155,54 @@
         ws.onopen = () => {
           clearTimeout(timer);
           settled = true;
-          send({
-            type: 'join',
-            id: myClientId,
-            name: playerName,
-            skin: skinId
-          });
+          send({ type: 'join', id: myClientId, name: playerName, skin: skinId });
           resolve(true);
         };
-
         ws.onmessage = (evt) => handleMessage(evt.data);
         ws.onerror = () => {
-          if (!settled) {
-            clearTimeout(timer);
-            settled = true;
-            reject(new Error('error'));
-          }
+          if (!settled) { clearTimeout(timer); settled = true; reject(new Error('error')); }
         };
         ws.onclose = () => {
           if (callbacks.onDisconnected) callbacks.onDisconnected();
         };
       } catch (e) {
-        if (!settled) {
-          settled = true;
-          reject(e);
-        }
+        if (!settled) { settled = true; reject(e); }
       }
     });
   }
 
   function handleMessage(raw) {
     let msg;
-    try {
-      msg = JSON.parse(raw);
-    } catch (e) {
-      return;
-    }
+    try { msg = JSON.parse(raw); } catch (e) { return; }
     if (!msg || !msg.type) return;
 
     if (role === 'host') {
       if (msg.type === 'join' && msg.id !== myClientId) {
-        connectedPeers.set(msg.id, {
-          id: msg.id,
-          name: msg.name || 'Player',
-          skin: msg.skin || 'neon'
-        });
-        if (callbacks.onPeersChanged) {
-          callbacks.onPeersChanged(Array.from(connectedPeers.values()));
-        }
+        connectedPeers.set(msg.id, { id: msg.id, name: msg.name || 'Player', skin: msg.skin || 'neon' });
+        if (callbacks.onPeersChanged) callbacks.onPeersChanged(Array.from(connectedPeers.values()));
       } else if (msg.type === 'input' && msg.id !== myClientId) {
         if (callbacks.onRemoteInput) callbacks.onRemoteInput(msg);
       } else if (msg.type === 'respawn' && msg.id !== myClientId) {
         if (callbacks.onRemoteRespawn) callbacks.onRemoteRespawn(msg);
       }
     } else if (role === 'client') {
-      if (msg.type === 'start') {
-        if (callbacks.onMatchStart) callbacks.onMatchStart(msg);
-      } else if (msg.type === 'state') {
-        if (callbacks.onWorldState) callbacks.onWorldState(msg);
-      }
+      if (msg.type === 'start' && callbacks.onMatchStart) callbacks.onMatchStart(msg);
+      else if (msg.type === 'state' && callbacks.onWorldState) callbacks.onWorldState(msg);
     }
   }
 
   function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
-      try {
-        ws.send(JSON.stringify(obj));
-      } catch (e) {}
+      try { ws.send(JSON.stringify(obj)); } catch (e) {}
     }
   }
 
-  function broadcastMatchStart(config) {
-    send({ type: 'start', config });
-  }
-
-  function broadcastState(statePayload) {
-    if (role !== 'host') return;
-    send({ type: 'state', ...statePayload });
-  }
-
-  function sendInput(angle, boosting) {
-    if (role !== 'client') return;
-    send({ type: 'input', id: myClientId, angle, boosting });
-  }
-
-  function sendRespawn(name, skin) {
-    if (role !== 'client') return;
-    send({ type: 'respawn', id: myClientId, name, skin });
-  }
-
-  function getConnectedPeers() {
-    return Array.from(connectedPeers.values());
-  }
-
-  function setSolo() {
-    stopHostServer();
-    role = 'solo';
-    myClientId = 'local_player';
-  }
+  function broadcastMatchStart(config) { send({ type: 'start', config }); }
+  function broadcastState(statePayload) { if (role === 'host') send({ type: 'state', ...statePayload }); }
+  function sendInput(angle, boosting) { if (role === 'client') send({ type: 'input', id: myClientId, angle, boosting }); }
+  function sendRespawn(name, skin) { if (role === 'client') send({ type: 'respawn', id: myClientId, name, skin }); }
+  function getConnectedPeers() { return Array.from(connectedPeers.values()); }
+  function setSolo() { stopHostServer(); role = 'solo'; myClientId = 'local_player'; }
 
   global.Network = {
     DEFAULT_PORT,
@@ -287,7 +212,6 @@
     setSolo,
     startHostServer,
     stopHostServer,
-    getHostIps,
     discoverServers,
     joinServer,
     broadcastMatchStart,

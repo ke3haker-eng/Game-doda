@@ -10,8 +10,13 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 
 class AndroidBridge(
@@ -60,9 +65,12 @@ class AndroidBridge(
     }
 
     @JavascriptInterface
-    fun startHotspotServer(port: Int): String {
-        if (hotspotServer.isRunning()) return "ALREADY_RUNNING"
-        return if (hotspotServer.start()) "OK" else "ERROR"
+    fun startHotspotServer(port: Int, hostName: String): String {
+        if (hotspotServer.isRunning()) {
+            hotspotServer.setHostName(hostName)
+            return "ALREADY_RUNNING"
+        }
+        return if (hotspotServer.start(hostName)) "OK" else "ERROR"
     }
 
     @JavascriptInterface
@@ -84,6 +92,67 @@ class AndroidBridge(
 
     @JavascriptInterface
     fun discoverLanServers(port: Int): String {
+        val foundMap = linkedMapOf<String, JSONObject>()
+
+        // 1. Fast UDP Broadcast Discovery (works on same Wi-Fi router AND Hotspot!)
+        try {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val lock = wm?.createMulticastLock("SerpentDiscovery")
+            lock?.setReferenceCounted(true)
+            lock?.acquire()
+            try {
+                DatagramSocket().use { sock ->
+                    sock.broadcast = true
+                    sock.soTimeout = 450
+                    val req = "SERPENT_DISCOVER".toByteArray(Charsets.UTF_8)
+
+                    val targets = mutableSetOf("255.255.255.255", "192.168.43.255", "192.168.49.255")
+                    try {
+                        val intfs = NetworkInterface.getNetworkInterfaces()
+                        for (intf in intfs) {
+                            if (!intf.isUp || intf.isLoopback) continue
+                            for (ia in intf.interfaceAddresses) {
+                                ia.broadcast?.hostAddress?.let { targets.add(it) }
+                            }
+                        }
+                    } catch (_: Exception) {}
+
+                    for (bcast in targets) {
+                        try {
+                            val addr = InetAddress.getByName(bcast)
+                            sock.send(DatagramPacket(req, req.size, addr, HotspotServer.DISCOVERY_PORT))
+                        } catch (_: Exception) {}
+                    }
+
+                    val deadline = System.currentTimeMillis() + 650
+                    val buf = ByteArray(256)
+                    while (System.currentTimeMillis() < deadline) {
+                        try {
+                            val pkt = DatagramPacket(buf, buf.size)
+                            sock.receive(pkt)
+                            val resp = String(pkt.data, 0, pkt.length, Charsets.UTF_8).trim()
+                            if (resp.startsWith("SERPENT_HOST|")) {
+                                val parts = resp.split("|")
+                                val ip = pkt.address.hostAddress ?: continue
+                                val obj = JSONObject().apply {
+                                    put("ip", ip)
+                                    put("name", parts.getOrNull(1) ?: "Host")
+                                    put("port", parts.getOrNull(2)?.toIntOrNull() ?: port)
+                                    put("players", parts.getOrNull(3)?.toIntOrNull() ?: 1)
+                                }
+                                foundMap[ip] = obj
+                            }
+                        } catch (_: Exception) {
+                            break
+                        }
+                    }
+                }
+            } finally {
+                try { lock?.release() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+
+        // 2. Fallback TCP probe on Hotspot & Gateway IPs
         val candidates = linkedSetOf("192.168.43.1", "192.168.49.1", "192.168.137.1")
         try {
             val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -101,16 +170,24 @@ class AndroidBridge(
             }
         } catch (_: Exception) {}
 
-        val found = JSONArray()
         for (ip in candidates) {
+            if (foundMap.containsKey(ip)) continue
             try {
                 Socket().use { sock ->
-                    sock.connect(InetSocketAddress(ip, port), 350)
-                    found.put(ip)
+                    sock.connect(InetSocketAddress(ip, port), 260)
+                    foundMap[ip] = JSONObject().apply {
+                        put("ip", ip)
+                        put("name", "Arena Room")
+                        put("port", port)
+                        put("players", 1)
+                    }
                 }
             } catch (_: Exception) {}
         }
-        return found.toString()
+
+        val arr = JSONArray()
+        foundMap.values.forEach { arr.put(it) }
+        return arr.toString()
     }
 
     @JavascriptInterface
