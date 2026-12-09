@@ -572,7 +572,7 @@ html, body {
 }
 
 .touch-boost-btn.active { background: rgba(255, 42, 122, 0.72); box-shadow: 0 0 24px rgba(255, 42, 122, 0.7); }
-.customizing { outline: 2px dashed #ffd54f; cursor: move !important; }
+.customizing { outline: 2px dashed #ffd54f; cursor: move !important; pointer-events: auto !important; }
 .selected-ctrl { outline: 3px solid #00e676; }
 
 .customizer-panel {

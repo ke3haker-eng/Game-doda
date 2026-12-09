@@ -7,7 +7,7 @@ class GameConfigTest {
     @Test
     fun versionMatchesReleaseSpec() {
         assertEquals(5, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.4", BuildConfig.VERSION_NAME)
+        assertEquals("1.0.5", BuildConfig.VERSION_NAME)
     }
 
     @Test

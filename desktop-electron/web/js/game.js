@@ -1005,7 +1005,9 @@
       joystick: document.getElementById('touchJoystick'),
       joystickKnob: document.getElementById('touchJoystickKnob'),
       boost: document.getElementById('touchBoostBtn'),
-      hud: document.getElementById('topHudBar')
+      hud: document.getElementById('topHudBar'),
+      leaderboard: document.querySelector('.leaderboard-panel'),
+      minimap: document.querySelector('.minimap-wrap')
     });
 
     applyTheme();

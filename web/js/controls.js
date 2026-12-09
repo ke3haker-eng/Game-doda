@@ -1,12 +1,14 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'sa_controls_layout_v1';
+  const STORAGE_KEY = 'sa_controls_layout_v2';
 
   const DEFAULT_LAYOUT = {
-    joystick: { xPct: 14, yPct: 76, scale: 1.0 },
-    boost: { xPct: 86, yPct: 76, scale: 1.0 },
-    hud: { xPct: 50, yPct: 8, scale: 1.0 }
+    joystick:    { xPct: 14, yPct: 74, scale: 1.0 },
+    boost:       { xPct: 86, yPct: 74, scale: 1.0 },
+    hud:         { xPct: 50, yPct: 8,  scale: 1.0 },
+    leaderboard: { xPct: 87, yPct: 24, scale: 1.0 },
+    minimap:     { xPct: 10, yPct: 20, scale: 1.0 }
   };
 
   let layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
@@ -21,7 +23,7 @@
     keys: {}
   };
 
-  let joyEl, knobEl, boostEl, hudEl;
+  let joyEl, knobEl, boostEl, hudEl, lbEl, mapEl;
   let joyTouchId = null;
   let boostTouchId = null;
 
@@ -31,16 +33,14 @@
       if (global.AndroidBridge && global.AndroidBridge.loadPref) {
         raw = global.AndroidBridge.loadPref(STORAGE_KEY);
       }
-      if (!raw) {
-        raw = localStorage.getItem(STORAGE_KEY);
-      }
+      if (!raw) raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         for (const k of Object.keys(DEFAULT_LAYOUT)) {
           if (parsed[k]) {
             layout[k] = {
-              xPct: clamp(Number(parsed[k].xPct) || DEFAULT_LAYOUT[k].xPct, 5, 95),
-              yPct: clamp(Number(parsed[k].yPct) || DEFAULT_LAYOUT[k].yPct, 5, 95),
+              xPct: clamp(Number(parsed[k].xPct) || DEFAULT_LAYOUT[k].xPct, 4, 96),
+              yPct: clamp(Number(parsed[k].yPct) || DEFAULT_LAYOUT[k].yPct, 4, 96),
               scale: clamp(Number(parsed[k].scale) || 1.0, 0.6, 1.8)
             };
           }
@@ -72,11 +72,19 @@
   }
 
   function applyLayout() {
-    const map = { joystick: joyEl, boost: boostEl, hud: hudEl };
+    const map = {
+      joystick: joyEl,
+      boost: boostEl,
+      hud: hudEl,
+      leaderboard: lbEl,
+      minimap: mapEl
+    };
     for (const [id, el] of Object.entries(map)) {
       if (!el || !layout[id]) continue;
       el.style.left = layout[id].xPct + '%';
       el.style.top = layout[id].yPct + '%';
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
       el.style.transform = `translate(-50%, -50%) scale(${layout[id].scale})`;
     }
   }
@@ -86,6 +94,8 @@
     knobEl = elements.joystickKnob;
     boostEl = elements.boost;
     hudEl = elements.hud;
+    lbEl = elements.leaderboard;
+    mapEl = elements.minimap;
 
     loadLayout();
     bindGameplayInputs();
@@ -93,7 +103,6 @@
   }
 
   function bindGameplayInputs() {
-    // Joystick Touch
     if (joyEl) {
       joyEl.addEventListener('touchstart', (e) => {
         if (customizerActive) return;
@@ -128,7 +137,6 @@
       window.addEventListener('touchcancel', endJoy);
     }
 
-    // Boost Touch
     if (boostEl) {
       boostEl.addEventListener('touchstart', (e) => {
         if (customizerActive) return;
@@ -152,7 +160,6 @@
       window.addEventListener('touchend', endBoost);
       window.addEventListener('touchcancel', endBoost);
 
-      // Mouse click on boost button
       boostEl.addEventListener('mousedown', (e) => {
         if (customizerActive) return;
         e.stopPropagation();
@@ -167,7 +174,6 @@
       });
     }
 
-    // Desktop Mouse Steering
     const canvasArea = document.getElementById('gameCanvasWrap');
     if (canvasArea) {
       canvasArea.addEventListener('mousemove', (e) => {
@@ -189,20 +195,15 @@
       });
     }
 
-    // Keyboard WASD / Arrows + Space
     window.addEventListener('keydown', (e) => {
       inputState.keys[e.code] = true;
-      if (e.code === 'Space' || e.code === 'ShiftLeft') {
-        inputState.boosting = true;
-      }
+      if (e.code === 'Space' || e.code === 'ShiftLeft') inputState.boosting = true;
       updateAngleFromKeys();
     });
 
     window.addEventListener('keyup', (e) => {
       inputState.keys[e.code] = false;
-      if (e.code === 'Space' || e.code === 'ShiftLeft') {
-        inputState.boosting = false;
-      }
+      if (e.code === 'Space' || e.code === 'ShiftLeft') inputState.boosting = false;
       updateAngleFromKeys();
     });
   }
@@ -245,14 +246,16 @@
     const items = [
       { id: 'joystick', el: joyEl },
       { id: 'boost', el: boostEl },
-      { id: 'hud', el: hudEl }
+      { id: 'hud', el: hudEl },
+      { id: 'leaderboard', el: lbEl },
+      { id: 'minimap', el: mapEl }
     ];
 
     items.forEach(({ id, el }) => {
       if (!el) return;
       let dragging = false;
 
-      const startDrag = (clientX, clientY) => {
+      const startDrag = () => {
         if (!customizerActive) return;
         dragging = true;
         selectedId = id;
@@ -261,8 +264,8 @@
 
       const moveDrag = (clientX, clientY) => {
         if (!customizerActive || !dragging) return;
-        layout[id].xPct = clamp((clientX / window.innerWidth) * 100, 6, 94);
-        layout[id].yPct = clamp((clientY / window.innerHeight) * 100, 6, 94);
+        layout[id].xPct = clamp((clientX / window.innerWidth) * 100, 4, 96);
+        layout[id].yPct = clamp((clientY / window.innerHeight) * 100, 4, 96);
         applyLayout();
       };
 
@@ -277,7 +280,7 @@
         if (!customizerActive) return;
         e.preventDefault();
         e.stopPropagation();
-        startDrag(e.clientX, e.clientY);
+        startDrag();
       });
       window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
       window.addEventListener('mouseup', endDrag);
@@ -286,8 +289,7 @@
         if (!customizerActive) return;
         e.preventDefault();
         e.stopPropagation();
-        const t = e.touches[0];
-        startDrag(t.clientX, t.clientY);
+        startDrag();
       }, { passive: false });
       window.addEventListener('touchmove', (e) => {
         if (!customizerActive || !dragging) return;
@@ -300,14 +302,11 @@
 
   function setCustomizerActive(active) {
     customizerActive = !!active;
-    [joyEl, boostEl, hudEl].forEach(el => {
+    [joyEl, boostEl, hudEl, lbEl, mapEl].forEach(el => {
       if (el) el.classList.toggle('customizing', customizerActive);
     });
-    if (customizerActive) {
-      updateCustomizerUI();
-    } else {
-      saveLayout();
-    }
+    if (customizerActive) updateCustomizerUI();
+    else saveLayout();
   }
 
   function setSelectedScale(scaleVal) {
@@ -322,7 +321,9 @@
     [
       { id: 'joystick', el: joyEl },
       { id: 'boost', el: boostEl },
-      { id: 'hud', el: hudEl }
+      { id: 'hud', el: hudEl },
+      { id: 'leaderboard', el: lbEl },
+      { id: 'minimap', el: mapEl }
     ].forEach(({ id, el }) => {
       if (el) el.classList.toggle('selected-ctrl', customizerActive && id === selectedId);
     });
@@ -334,16 +335,14 @@
       const mapName = {
         joystick: global.I18N.t('ctrlJoystick'),
         boost: global.I18N.t('ctrlBoost'),
-        hud: global.I18N.t('ctrlHud')
+        hud: global.I18N.t('ctrlHud'),
+        leaderboard: global.I18N.t('ctrlLeaderboard'),
+        minimap: global.I18N.t('ctrlMinimap')
       };
       nameEl.textContent = mapName[selectedId] || selectedId;
     }
-    if (slider && layout[selectedId]) {
-      slider.value = layout[selectedId].scale.toFixed(2);
-    }
-    if (valEl && layout[selectedId]) {
-      valEl.textContent = layout[selectedId].scale.toFixed(2) + 'x';
-    }
+    if (slider && layout[selectedId]) slider.value = layout[selectedId].scale.toFixed(2);
+    if (valEl && layout[selectedId]) valEl.textContent = layout[selectedId].scale.toFixed(2) + 'x';
   }
 
   global.Controls = {

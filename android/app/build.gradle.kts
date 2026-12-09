@@ -13,14 +13,23 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = 5
-        versionName = "1.0.4"
+        versionName = "1.0.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("fixedRelease") {
+            storeFile = file("serpentarena-release.jks")
+            storePassword = "serpent123456"
+            keyAlias = "serpentarena"
+            keyPassword = "serpent123456"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixedRelease")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -28,6 +37,7 @@ android {
         }
         debug {
             isDebuggable = true
+            signingConfig = signingConfigs.getByName("fixedRelease")
         }
     }
 
