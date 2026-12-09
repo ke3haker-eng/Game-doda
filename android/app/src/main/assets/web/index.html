@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SerpentArena 3D</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- MAIN MENU SCREEN -->
+  <section id="menuScreen" class="screen menu-backdrop">
+    <div class="menu-card">
+      <div class="top-bar-actions">
+        <button id="langToggleBtn" class="chip-btn" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span data-i18n="langSwitch">English</span>
+        </button>
+        <button id="themeToggleBtn" class="chip-btn" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span id="themeBtnLabel" data-i18n="themeDark">الوضع الليلي</span>
+        </button>
+        <button id="audioToggleBtn" class="chip-btn" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <span id="audioBtnLabel" data-i18n="soundOn">الصوت: مفعل</span>
+        </button>
+      </div>
+
+      <div id="brandLogo" class="brand-header">
+        <svg class="brand-logo-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 16c0-4 3-7 7-7h2c3 0 5-2 5-5"/>
+          <circle cx="18" cy="4" r="2"/>
+          <path d="M4 20c3 0 6-1 8-3s4-3 8-3"/>
+        </svg>
+        <div>
+          <h1 class="brand-title" data-i18n="gameTitle">ساحة الأفاعي 3D</h1>
+          <p class="brand-subtitle" data-i18n="gameSubtitle">معركة الانزلاق التكتيكية — بوتات ولعب جماعي أوفلاين</p>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label class="form-label" for="playerNameInput" data-i18n="playerNameLabel">اسم اللاعب</label>
+        <input id="playerNameInput" class="text-input" type="text" maxlength="16" data-i18n-placeholder="playerNamePlaceholder" placeholder="أدخل اسمك...">
+      </div>
+
+      <div class="form-row">
+        <label class="form-label" data-i18n="selectSkin">اختر المظهر</label>
+        <div id="skinGrid" class="skin-grid"></div>
+      </div>
+
+      <div class="bot-config-row">
+        <div class="config-box">
+          <label class="form-label"><span data-i18n="botCountLabel">عدد البوتات</span>: <strong id="botCountVal">14</strong></label>
+          <div class="range-row">
+            <input id="botCountSlider" type="range" min="4" max="24" step="2" value="14">
+          </div>
+        </div>
+        <div class="config-box">
+          <label class="form-label" data-i18n="difficultyLabel">ذكاء البوتات</label>
+          <div class="diff-group">
+            <button class="diff-btn" data-diff="easy" type="button" data-i18n="diffEasy">سهل</button>
+            <button class="diff-btn active" data-diff="normal" type="button" data-i18n="diffNormal">متوسط</button>
+            <button class="diff-btn" data-diff="hard" type="button" data-i18n="diffHard">تكتيكي</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions-grid">
+        <button id="playSoloBtn" class="btn-primary" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span data-i18n="playNow">ابدأ المعركة</span>
+        </button>
+        <button id="openHostBtn" class="btn-secondary" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
+          <span data-i18n="modeHost">استضافة سيرفر</span>
+        </button>
+        <button id="openJoinBtn" class="btn-secondary" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span data-i18n="modeJoin">انضمام لسيرفر</span>
+        </button>
+        <button id="openCustomizerBtn" class="btn-secondary" style="grid-column: 1 / -1;" type="button">
+          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span data-i18n="customizeControls">تخصيص أزرار التحكم</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOST LAN SERVER SCREEN -->
+  <section id="hostScreen" class="screen menu-backdrop hidden">
+    <div class="menu-card">
+      <h2 data-i18n="hostTitle">غرفة نقطة الاتصال (سيرفر محلي)</h2>
+      <p class="brand-subtitle" style="margin-top: 6px;" data-i18n="hostDesc">فعّل نقطة الاتصال على هاتفك، ثم اضغط تشغيل السيرفر ليظهر لأصدقائك تلقائياً.</p>
+
+      <div class="lan-box">
+        <span id="hostServerStatus" class="status-pill" data-i18n="serverStopped">السيرفر متوقف</span>
+        <div class="ip-display">
+          <span id="hostIpText">192.168.43.1:8765</span>
+          <button id="copyIpBtn" class="chip-btn" type="button" data-i18n="copyIp">نسخ العنوان</button>
+        </div>
+      </div>
+
+      <div class="lan-box">
+        <div class="form-label" data-i18n="connectedPlayers">اللاعبون المتصلون</div>
+        <div id="hostPeersList" class="peers-list"></div>
+      </div>
+
+      <div class="actions-grid">
+        <button id="startServerBtn" class="btn-secondary" type="button" data-i18n="startServer">تشغيل السيرفر</button>
+        <button id="hostBackBtn" class="btn-secondary" type="button" data-i18n="back">رجوع</button>
+        <button id="launchHostMatchBtn" class="btn-primary" type="button" disabled data-i18n="startMatch">بدء المباراة للجميع</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- JOIN LAN SERVER SCREEN -->
+  <section id="joinScreen" class="screen menu-backdrop hidden">
+    <div class="menu-card">
+      <h2 data-i18n="joinTitle">الانضمام لسيرفر نقطة الاتصال</h2>
+      <p class="brand-subtitle" style="margin-top: 6px;" data-i18n="joinDesc">اتصل بشبكة نقطة الاتصال الخاصة بالمضيف، ثم ابحث تلقائياً أو أدخل العنوان.</p>
+
+      <div class="lan-box">
+        <button id="scanLanBtn" class="btn-primary" type="button" style="width: 100%; margin-bottom: 10px;">
+          <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span data-i18n="scanLan">بحث تلقائي عن السيرفر</span>
+        </button>
+        <div id="joinStatusText" class="brand-subtitle"></div>
+        <div id="discoveredServersList"></div>
+      </div>
+
+      <div class="lan-box">
+        <div class="range-row">
+          <input id="manualIpInput" class="text-input" type="text" data-i18n-placeholder="manualIpPlaceholder" placeholder="192.168.43.1">
+          <button id="manualConnectBtn" class="btn-secondary" type="button" data-i18n="connectBtn">اتصال</button>
+        </div>
+      </div>
+
+      <button id="joinBackBtn" class="btn-secondary" style="width: 100%;" type="button" data-i18n="back">رجوع</button>
+    </div>
+  </section>
+
+  <!-- GAMEPLAY SCREEN -->
+  <section id="gameScreen" class="screen hidden">
+    <div id="gameCanvasWrap">
+      <canvas id="glCanvas"></canvas>
+      <canvas id="labelCanvas"></canvas>
+    </div>
+
+    <!-- Top Score HUD -->
+    <div id="topHudBar" class="hud-top-bar">
+      <div class="hud-stat">
+        <span class="hud-stat-label" data-i18n="score">النقاط</span>
+        <span id="hudScoreVal" class="hud-stat-val">0</span>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-stat-label" data-i18n="length">الطول</span>
+        <span id="hudLengthVal" class="hud-stat-val">0</span>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-stat-label" data-i18n="kills">الإقصاءات</span>
+        <span id="hudKillsVal" class="hud-stat-val">0</span>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-stat-label" data-i18n="rank">الترتيب</span>
+        <span id="hudRankVal" class="hud-stat-val">#1</span>
+      </div>
+    </div>
+
+    <!-- Minimap & Exit -->
+    <div class="minimap-wrap">
+      <canvas id="minimapCanvas" width="96" height="96"></canvas>
+      <button id="exitMatchBtn" class="exit-match-btn" type="button">
+        <svg class="svg-icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span data-i18n="mainMenu">القائمة</span>
+      </button>
+    </div>
+
+    <!-- Leaderboard -->
+    <div class="leaderboard-panel">
+      <div class="lb-title">
+        <svg class="svg-icon" viewBox="0 0 24 24"><path d="M2 20h20"/><path d="M4 16l3-9 5 4 5-7 3 12z"/></svg>
+        <span data-i18n="leaderboard">قائمة المتصدرين</span>
+      </div>
+      <div id="leaderboardList"></div>
+    </div>
+
+    <div id="killFeed" class="kill-feed"></div>
+
+    <!-- Touch Joystick & Boost -->
+    <div id="touchJoystick" class="touch-joystick">
+      <div id="touchJoystickKnob" class="touch-joystick-knob"></div>
+    </div>
+
+    <button id="touchBoostBtn" class="touch-boost-btn" type="button">
+      <svg class="svg-icon" style="width: 26px; height: 26px;" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <span data-i18n="boost">تسريع</span>
+    </button>
+
+    <!-- Controls Customizer Panel -->
+    <div id="customizerPanel" class="customizer-panel hidden">
+      <h3 data-i18n="customizerTitle" style="margin-bottom: 6px;">تخصيص أماكن وأحجام الأزرار</h3>
+      <p class="brand-subtitle" data-i18n="customizerHint" style="margin-bottom: 12px;">اسحب أي زر لتغيير مكانه، أو استخدم شريط الحجم لتكبيره/تصغيره.</p>
+      <div class="config-box" style="margin-bottom: 12px;">
+        <div class="form-label"><span data-i18n="selectedControl">العنصر المحدد</span>: <strong id="customizerSelectedName">-</strong></div>
+        <div class="range-row">
+          <span data-i18n="scaleLabel" style="font-size: 12px;">الحجم</span>
+          <input id="controlScaleSlider" type="range" min="0.6" max="1.8" step="0.05" value="1.0">
+          <strong id="controlScaleVal" style="font-size: 12px;">1.00x</strong>
+        </div>
+      </div>
+      <div class="actions-grid">
+        <button id="resetLayoutBtn" class="btn-secondary" type="button" data-i18n="resetLayout">إعادة ضبط</button>
+        <button id="saveLayoutBtn" class="btn-primary" style="grid-column: auto;" type="button" data-i18n="saveLayout">حفظ وإغلاق</button>
+      </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameOverModal" class="modal-overlay hidden">
+      <div class="modal-card">
+        <h2 data-i18n="gameOver" style="color: var(--accent-2); margin-bottom: 6px;">انتهت الجولة!</h2>
+        <p id="goReason" class="brand-subtitle"></p>
+        <div class="go-stats">
+          <div class="go-stat-box">
+            <div class="hud-stat-label" data-i18n="finalScore">النتيجة النهائية</div>
+            <div id="goFinalScore" class="hud-stat-val" style="font-size: 22px;">0</div>
+          </div>
+          <div class="go-stat-box">
+            <div class="hud-stat-label" data-i18n="bestScore">أفضل نتيجة</div>
+            <div id="goBestScore" class="hud-stat-val" style="font-size: 22px; color: #ffd54f;">0</div>
+          </div>
+        </div>
+        <div class="actions-grid">
+          <button id="playAgainBtn" class="btn-primary" type="button" data-i18n="playAgain">العب مجدداً</button>
+          <button id="goMenuBtn" class="btn-secondary" style="grid-column: 1 / -1;" type="button" data-i18n="mainMenu">القائمة الرئيسية</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="js/i18n.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/engine3d.js"></script>
+  <script src="js/controls.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

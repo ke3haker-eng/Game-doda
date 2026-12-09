@@ -1,0 +1,41 @@
+{
+  "name": "serpent-arena-3d",
+  "version": "1.0.1",
+  "description": "SerpentArena 3D Desktop Edition",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.serpentarena.game",
+    "productName": "SerpentArena3D",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "SerpentArena3D-win-setup-v${version}.${ext}",
+      "icon": "build/icon.ico"
+    },
+    "linux": {
+      "target": "AppImage",
+      "artifactName": "SerpentArena3D-linux-v${version}.${ext}",
+      "icon": "build/icon.png"
+    },
+    "mac": {
+      "target": "dmg",
+      "artifactName": "SerpentArena3D-mac-v${version}.${ext}"
+    }
+  }
+}
