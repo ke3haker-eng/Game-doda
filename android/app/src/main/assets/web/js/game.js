@@ -2,8 +2,8 @@
   'use strict';
 
   const ARENA_RADIUS = 1650;
-  const getPelletTarget()_HIGH = 320;
-  const getPelletTarget()_SMOOTH = 180;
+  const PELLET_TARGET_COUNT_HIGH = 320;
+  const PELLET_TARGET_COUNT_SMOOTH = 180;
   const POWERUP_TARGET_COUNT = 10;
   const BASE_SPEED = 175;
   const BOOST_SPEED = 310;
