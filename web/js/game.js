@@ -72,6 +72,11 @@
       this.buffMagnet = 0;
       this.spawnShield = opts.spawnShield !== undefined ? opts.spawnShield : 3.0;
       this.targetSegs = null;
+      this.netPos = null;
+      this.netAngle = this.angle;
+      this.netSpeed = BASE_SPEED;
+      this.netAge = 0;
+      this.desiredLen = Math.max(12, Math.floor(this.score / 10));
 
       const initLen = Math.max(12, Math.floor(this.score / 10));
       this.segments = [];
@@ -119,7 +124,10 @@
   let playerId = 'local_player';
   let leaderId = null;
   let netSyncTimer = 0;
+  let netSyncTick = 0;
   let clientInputTimer = 0;
+  let lastSentAngle = null;
+  let lastSentBoost = null;
   let uiUpdateTimer = 0;
   let lbUpdateTimer = 0;
   let joinScanInterval = null;
@@ -301,10 +309,27 @@
     });
   }
 
+  function updatePingHudVisibility() {
+    const pingStat = document.getElementById('hudPingStat');
+    if (!pingStat) return;
+    pingStat.classList.toggle('hidden', global.Network.getRole() !== 'client');
+  }
+
+  function updatePingDisplay(ms) {
+    const valEl = document.getElementById('hudPingVal');
+    if (!valEl) return;
+    valEl.textContent = ms > 0 ? `${ms}ms` : '-';
+    valEl.classList.remove('ping-good', 'ping-mid', 'ping-bad');
+    if (ms <= 0 || ms < 60) valEl.classList.add('ping-good');
+    else if (ms < 130) valEl.classList.add('ping-mid');
+    else valEl.classList.add('ping-bad');
+  }
+
   function startSoloMatch() {
     global.Network.setSolo();
     playerId = 'local_player';
     initWorld(false);
+    updatePingHudVisibility();
     showScreen('gameScreen');
     running = true;
     paused = false;
@@ -316,7 +341,8 @@
   function startHostMatch() {
     playerId = global.Network.getMyId();
     initWorld(true);
-    global.Network.broadcastMatchStart({ arenaRadius: ARENA_RADIUS });
+    updatePingHudVisibility();
+    global.Network.broadcastMatchStart({ arenaRadius: ARENA_RADIUS, forceReset: true });
     showScreen('gameScreen');
     running = true;
     paused = false;
@@ -328,6 +354,8 @@
   function startClientMatch() {
     playerId = global.Network.getMyId();
     snakes = []; pellets = []; powerups = []; particles = [];
+    updatePingHudVisibility();
+    updatePingDisplay(global.Network.getPingMs());
     showScreen('gameScreen');
     running = true;
     paused = false;
@@ -425,12 +453,18 @@
     if (role === 'client') {
       clientInputTimer += dt;
       if (global.Controls.inputState.hasAngle && clientInputTimer >= 0.032) {
-        clientInputTimer = 0;
-        global.Network.sendInput(global.Controls.inputState.angle, global.Controls.inputState.boosting);
+        const curAng = global.Controls.inputState.angle;
+        const curBst = !!global.Controls.inputState.boosting;
+        const angChanged = lastSentAngle === null || Math.abs(Math.atan2(Math.sin(curAng - lastSentAngle), Math.cos(curAng - lastSentAngle))) > 0.025;
+        if (angChanged || curBst !== lastSentBoost || clientInputTimer >= 0.14) {
+          clientInputTimer = 0;
+          lastSentAngle = curAng;
+          lastSentBoost = curBst;
+          global.Network.sendInput(curAng, curBst);
+        }
       }
 
-      // Smooth 60fps client-side interpolation for jitter-free multiplayer
-      const lerpAlpha = 1 - Math.exp(-22 * dt);
+      // Smooth 60fps client-side prediction & dead-reckoning for local-like multiplayer
       for (let i = 0; i < snakes.length; i++) {
         const s = snakes[i];
         if (!s.alive) continue;
@@ -440,31 +474,68 @@
         if (s.buffMagnet > 0) s.buffMagnet = Math.max(0, s.buffMagnet - dt);
 
         if (s.id === playerId) {
+          if (global.Controls.inputState.hasAngle) s.targetAngle = global.Controls.inputState.angle;
+          s.boosting = global.Controls.inputState.boosting && s.score > 130;
           if (s.boosting || s.buffSpeed > 0) global.SoundFX.startBoost();
           else global.SoundFX.stopBoost();
         }
 
-        let angDiff = s.targetAngle - s.angle;
-        while (angDiff > Math.PI) angDiff -= Math.PI * 2;
-        while (angDiff < -Math.PI) angDiff += Math.PI * 2;
-        s.angle += angDiff * lerpAlpha;
+        let diff = s.targetAngle - s.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const maxTurn = Math.max(3.2, 5.4 - s.radius * 0.065) * dt;
+        s.angle = Math.abs(diff) <= maxTurn ? s.targetAngle : s.angle + Math.sign(diff) * maxTurn;
 
-        if (s.targetSegs && s.targetSegs.length > 0) {
-          while (s.segments.length < s.targetSegs.length) {
-            const last = s.segments[s.segments.length - 1] || s.targetSegs[s.targetSegs.length - 1];
-            s.segments.push({ x: last.x, z: last.z });
+        const canBoost = s.boosting && s.score > 130;
+        const speed = s.buffSpeed > 0 ? HYPER_SPEED : (canBoost ? BOOST_SPEED : BASE_SPEED);
+        const head = s.segments[0];
+        head.x += Math.cos(s.angle) * speed * dt;
+        head.z += Math.sin(s.angle) * speed * dt;
+
+        if (s.netPos) {
+          s.netAge = Math.min(0.16, s.netAge + dt);
+          const predX = s.netPos.x + Math.cos(s.netAngle) * s.netSpeed * s.netAge;
+          const predZ = s.netPos.z + Math.sin(s.netAngle) * s.netSpeed * s.netAge;
+          const dx = predX - head.x;
+          const dz = predZ - head.z;
+          const err = Math.hypot(dx, dz);
+          if (err > 180) {
+            head.x = predX;
+            head.z = predZ;
+          } else if (err > 2.5) {
+            const corr = 1 - Math.exp((s.id === playerId ? -7 : -12) * dt);
+            head.x += dx * corr;
+            head.z += dz * corr;
           }
-          while (s.segments.length > s.targetSegs.length) s.segments.pop();
+        }
 
-          for (let k = 0; k < s.segments.length; k++) {
-            const cur = s.segments[k];
-            const tgt = s.targetSegs[k];
-            if (Math.hypot(tgt.x - cur.x, tgt.z - cur.z) > 220) {
-              cur.x = tgt.x;
-              cur.z = tgt.z;
-            } else {
-              cur.x += (tgt.x - cur.x) * lerpAlpha;
-              cur.z += (tgt.z - cur.z) * lerpAlpha;
+        for (let k = 1; k < s.segments.length; k++) {
+          const prev = s.segments[k - 1];
+          const curr = s.segments[k];
+          const dx = prev.x - curr.x, dz = prev.z - curr.z;
+          const d = Math.hypot(dx, dz);
+          if (d > SEG_SPACING) {
+            const move = d - SEG_SPACING;
+            curr.x += (dx / d) * move;
+            curr.z += (dz / d) * move;
+          }
+        }
+
+        const targetLen = s.desiredLen || s.getDesiredLength();
+        while (s.segments.length < targetLen) {
+          const last = s.segments[s.segments.length - 1];
+          s.segments.push({ x: last.x, z: last.z });
+        }
+        while (s.segments.length > targetLen && s.segments.length > 10) s.segments.pop();
+
+        if (s.id === playerId) {
+          const eatDist = s.radius + 14;
+          for (let pIdx = pellets.length - 1; pIdx >= 0; pIdx--) {
+            const p = pellets[pIdx];
+            if (Math.hypot(head.x - p.x, head.z - p.z) < eatDist) {
+              global.SoundFX.playEat(p.value >= 20);
+              spawnParticles(p.x, 10, p.z, p.color, 4);
+              pellets.splice(pIdx, 1);
             }
           }
         }
@@ -727,7 +798,16 @@
       addKillFeed(killer.name, victim.name);
     }
 
-    if (global.Network.getRole() === 'host') broadcastWorldState();
+    if (global.Network.getRole() === 'host') {
+      global.Network.broadcastKillEvent({
+        victimId: victim.id,
+        victimName: victim.name,
+        victimScore: Math.floor(victim.score),
+        killerName: killer ? killer.name : null,
+        hitWall: !!hitWall
+      });
+      broadcastWorldState(true);
+    }
     if (victim.id === playerId) {
       global.SoundFX.playDeath();
       const finalScore = Math.floor(victim.score);
@@ -747,20 +827,53 @@
     }
   }
 
-  function broadcastWorldState() {
+  function sampleSegments(segments) {
+    const n = segments.length;
+    if (n <= 32) return segments.map(seg => [Math.round(seg.x), Math.round(seg.z)]);
+    const out = [];
+    const step = (n - 1) / 31;
+    for (let i = 0; i < 31; i++) {
+      const seg = segments[Math.floor(i * step)];
+      out.push([Math.round(seg.x), Math.round(seg.z)]);
+    }
+    const last = segments[n - 1];
+    out.push([Math.round(last.x), Math.round(last.z)]);
+    return out;
+  }
+
+  function broadcastWorldState(forcePellets) {
+    netSyncTick++;
     const compactSnakes = snakes.filter(s => s.alive).map(s => ({
       id: s.id, name: s.name, skinId: s.skinId, score: Math.floor(s.score),
       kills: s.kills, angle: Number(s.angle.toFixed(2)), radius: Number(s.radius.toFixed(1)),
       boosting: s.boosting, buffSpeed: Number(s.buffSpeed.toFixed(1)),
       buffDouble: Number(s.buffDouble.toFixed(1)), buffMagnet: Number(s.buffMagnet.toFixed(1)),
-      sh: Number(s.spawnShield.toFixed(1)),
-      segs: s.segments.map(seg => [Math.round(seg.x), Math.round(seg.z)])
+      sh: Number(s.spawnShield.toFixed(1)), len: s.segments.length,
+      segs: sampleSegments(s.segments)
     }));
-    const megaPellets = pellets.filter(p => p.value >= 20);
-    const normalPellets = pellets.filter(p => p.value < 20);
-    const compactPellets = megaPellets.concat(normalPellets).slice(0, 260).map(p => [Math.round(p.x), Math.round(p.z), p.value, p.color]);
-    const compactPowerups = powerups.map(pw => [Math.round(pw.x), Math.round(pw.z), pw.type]);
-    global.Network.broadcastState({ snakes: compactSnakes, pellets: compactPellets, powerups: compactPowerups, leaderId });
+    const payload = { snakes: compactSnakes, leaderId };
+    if (forcePellets || netSyncTick % 4 === 1) {
+      const megaPellets = pellets.filter(p => p.value >= 20);
+      const normalPellets = pellets.filter(p => p.value < 20);
+      payload.pellets = megaPellets.concat(normalPellets).slice(0, 220).map(p => [Math.round(p.x), Math.round(p.z), p.value, p.color]);
+      payload.powerups = powerups.map(pw => [Math.round(pw.x), Math.round(pw.z), pw.type]);
+    }
+    global.Network.broadcastState(payload);
+  }
+
+  function expandSampledSegs(segs, targetLen) {
+    if (!segs || segs.length === 0) return [];
+    if (segs.length >= targetLen) return segs.map(pt => ({ x: pt[0], z: pt[1] }));
+    const out = [];
+    for (let i = 0; i < targetLen; i++) {
+      const t = (i / Math.max(1, targetLen - 1)) * (segs.length - 1);
+      const idx = Math.floor(t);
+      const frac = t - idx;
+      const a = segs[idx];
+      const b = segs[Math.min(segs.length - 1, idx + 1)];
+      out.push({ x: a[0] + (b[0] - a[0]) * frac, z: a[1] + (b[1] - a[1]) * frac });
+    }
+    return out;
   }
 
   function applyRemoteWorldState(msg) {
@@ -773,6 +886,8 @@
 
     const nextSnakes = msg.snakes.map(rs => {
       const existing = existingMap.get(rs.id);
+      const rsSpeed = (rs.buffSpeed || 0) > 0 ? HYPER_SPEED : ((rs.boosting && rs.score > 130) ? BOOST_SPEED : BASE_SPEED);
+      const rsLen = rs.len || rs.segs.length;
       if (existing) {
         existing.name = rs.name;
         if (existing.skinId !== rs.skinId) {
@@ -781,14 +896,25 @@
         }
         existing.score = rs.score;
         existing.kills = rs.kills || 0;
-        existing.boosting = !!rs.boosting;
         existing.buffSpeed = rs.buffSpeed || 0;
         existing.buffDouble = rs.buffDouble || 0;
         existing.buffMagnet = rs.buffMagnet || 0;
         existing.spawnShield = rs.sh || 0;
         existing.radius = rs.radius || 14;
-        existing.targetAngle = rs.angle;
-        existing.targetSegs = rs.segs.map(pt => ({ x: pt[0], z: pt[1] }));
+        existing.desiredLen = rsLen;
+        existing.netPos = { x: rs.segs[0][0], z: rs.segs[0][1] };
+        existing.netAngle = rs.angle;
+        existing.netSpeed = rsSpeed;
+        existing.netAge = 0;
+
+        if (existing.id !== playerId) {
+          existing.boosting = !!rs.boosting;
+          existing.targetAngle = rs.angle;
+        }
+        if (Math.hypot(rs.segs[0][0] - existing.segments[0].x, rs.segs[0][1] - existing.segments[0].z) > 200) {
+          existing.segments = expandSampledSegs(rs.segs, rsLen);
+          existing.angle = rs.angle;
+        }
         return existing;
       }
 
@@ -803,8 +929,12 @@
       s.buffDouble = rs.buffDouble || 0;
       s.buffMagnet = rs.buffMagnet || 0;
       s.radius = rs.radius || 14;
-      s.segments = rs.segs.map(pt => ({ x: pt[0], z: pt[1] }));
-      s.targetSegs = rs.segs.map(pt => ({ x: pt[0], z: pt[1] }));
+      s.desiredLen = rsLen;
+      s.netPos = { x: rs.segs[0][0], z: rs.segs[0][1] };
+      s.netAngle = rs.angle;
+      s.netSpeed = rsSpeed;
+      s.netAge = 0;
+      s.segments = expandSampledSegs(rs.segs, rsLen);
       return s;
     });
 
@@ -823,10 +953,13 @@
 
     const nowPlayer = snakes.find(s => s.id === playerId);
     if (wasAlive && !nowPlayer && running) {
-      global.SoundFX.playDeath();
-      const finalScore = prevPlayer ? Math.floor(prevPlayer.score) : 0;
-      if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
-      showGameOver(finalScore, null, false);
+      const goModal = document.getElementById('gameOverModal');
+      if (goModal && goModal.classList.contains('hidden')) {
+        global.SoundFX.playDeath();
+        const finalScore = prevPlayer ? Math.floor(prevPlayer.score) : 0;
+        if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
+        showGameOver(finalScore, null, false);
+      }
     }
   }
 
@@ -842,9 +975,12 @@
       const head = player.segments[0];
       const zoom = 0.85 + Math.min(1.15, (player.radius - 11.5) * 0.065);
       engine.updateCamera(head.x, head.z, zoom, dt);
-    } else if (snakes.length > 0 && snakes[0].alive) {
-      const h = snakes[0].segments[0];
-      engine.updateCamera(h.x, h.z, 1.15, dt);
+    } else {
+      const spectate = snakes.find(s => s.alive);
+      if (spectate) {
+        const h = spectate.segments[0];
+        engine.updateCamera(h.x, h.z, 1.15, dt);
+      }
     }
 
     engine.render({ arenaRadius: ARENA_RADIUS, snakes, pellets, powerups, particles, playerId, leaderId }, dt);
@@ -970,6 +1106,7 @@
     document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
     document.getElementById(id)?.classList.remove('hidden');
     document.getElementById('gameOverModal')?.classList.add('hidden');
+    document.getElementById('disconnectModal')?.classList.add('hidden');
   }
 
   function escapeHtml(str) {
@@ -1210,7 +1347,22 @@
       global.SoundFX.playClick();
       if (global.Network.getRole() === 'solo') paused = true;
       applyGraphicsMode();
+      document.getElementById('igResetMatchBtn')?.classList.toggle('hidden', global.Network.getRole() !== 'host');
       document.getElementById('inGameSettingsModal')?.classList.remove('hidden');
+    });
+
+    document.getElementById('igResetMatchBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('inGameSettingsModal')?.classList.add('hidden');
+      if (global.Network.getRole() === 'host') startHostMatch();
+    });
+
+    document.getElementById('disconnectBackBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('disconnectModal')?.classList.add('hidden');
+      running = false;
+      global.SoundFX.stopBoost();
+      showScreen('menuScreen');
     });
 
     document.getElementById('igResumeBtn')?.addEventListener('click', () => {
@@ -1273,24 +1425,49 @@
       showScreen('menuScreen');
     });
 
+    function respawnHostSnake() {
+      const pos = findSafeSpawn();
+      const playerName = getPlayerName();
+      savePref('player_name', playerName);
+      savePref('skin', selectedSkin);
+      const fresh = new Snake({
+        id: playerId, name: playerName, skinId: selectedSkin,
+        isBot: false, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
+      });
+      const idx = snakes.findIndex(s => s.id === playerId);
+      if (idx >= 0) snakes[idx] = fresh;
+      else snakes.push(fresh);
+      document.getElementById('gameOverModal')?.classList.add('hidden');
+      broadcastWorldState(true);
+    }
+
     document.getElementById('playAgainBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
       if (global.Network.getRole() === 'client') {
         global.Network.sendRespawn(getPlayerName(), selectedSkin);
         document.getElementById('gameOverModal').classList.add('hidden');
       } else if (global.Network.getRole() === 'host') {
-        startHostMatch();
+        respawnHostSnake();
       } else {
         startSoloMatch();
       }
     });
 
-    document.getElementById('goMenuBtn')?.addEventListener('click', () => {
-      global.SoundFX.playClick();
+    function exitToMainMenu() {
       running = false;
       global.SoundFX.stopBoost();
-      global.Network.stopHostServer();
+      if (global.Network.getRole() === 'client') {
+        global.Network.leaveServer();
+        isConnecting = false;
+      } else {
+        global.Network.stopHostServer();
+      }
       showScreen('menuScreen');
+    }
+
+    document.getElementById('goMenuBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      exitToMainMenu();
     });
 
     document.getElementById('exitMatchBtn')?.addEventListener('click', () => {
@@ -1309,10 +1486,7 @@
     document.getElementById('exitConfirmBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
       document.getElementById('exitConfirmModal')?.classList.add('hidden');
-      running = false;
-      global.SoundFX.stopBoost();
-      global.Network.stopHostServer();
-      showScreen('menuScreen');
+      exitToMainMenu();
     });
 
     global.Network.setCallbacks({
@@ -1379,7 +1553,39 @@
         if (idx >= 0) snakes[idx] = fresh;
         else snakes.push(fresh);
       },
-      onMatchStart: () => startClientMatch(),
+      onMatchStart: (msg) => {
+        if (!running || (msg && msg.config && msg.config.forceReset)) startClientMatch();
+      },
+      onKillEvent: (msg) => {
+        if (msg.killerName && msg.victimName) addKillFeed(msg.killerName, msg.victimName);
+        if (msg.victimId === playerId && running) {
+          global.SoundFX.playDeath();
+          const finalScore = msg.victimScore || 0;
+          if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
+          showGameOver(finalScore, msg.killerName || null, !!msg.hitWall);
+        }
+      },
+      onPingUpdate: (ms) => updatePingDisplay(ms),
+      onDisconnected: () => {
+        const inJoinLobby = !document.getElementById('joinScreen')?.classList.contains('hidden') &&
+          !document.getElementById('clientLobbyPanel')?.classList.contains('hidden');
+        if (running || inJoinLobby) {
+          running = false;
+          global.SoundFX.stopBoost();
+          isConnecting = false;
+          document.getElementById('gameOverModal')?.classList.add('hidden');
+          document.getElementById('inGameSettingsModal')?.classList.add('hidden');
+          document.getElementById('exitConfirmModal')?.classList.add('hidden');
+          if (!document.getElementById('gameScreen')?.classList.contains('hidden')) {
+            document.getElementById('disconnectModal')?.classList.remove('hidden');
+          } else {
+            showScreen('joinScreen');
+            document.getElementById('joinScanPanel')?.classList.remove('hidden');
+            document.getElementById('clientLobbyPanel')?.classList.add('hidden');
+            document.getElementById('joinStatusText').textContent = global.I18N.t('disconnectTitle');
+          }
+        }
+      },
       onWorldState: (msg) => {
         if (!running && global.Network.getRole() === 'client') startClientMatch();
         applyRemoteWorldState(msg);

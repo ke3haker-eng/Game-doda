@@ -263,6 +263,7 @@
       <div class="hud-stat"><span class="hud-stat-label" data-i18n="length">الطول</span><span id="hudLengthVal" class="hud-stat-val">0</span></div>
       <div class="hud-stat"><span class="hud-stat-label" data-i18n="kills">الإقصاءات</span><span id="hudKillsVal" class="hud-stat-val">0</span></div>
       <div class="hud-stat"><span class="hud-stat-label" data-i18n="rank">الترتيب</span><span id="hudRankVal" class="hud-stat-val">#1</span></div>
+      <div id="hudPingStat" class="hud-stat hidden"><span class="hud-stat-label" data-i18n="pingLabel">البينج</span><span id="hudPingVal" class="hud-stat-val ping-good">-</span></div>
     </div>
 
     <div id="buffHudBar" class="buff-hud-bar"></div>
@@ -332,6 +333,7 @@
           <button id="igThemeBtn" class="btn-secondary" type="button" data-i18n="themeDark">ليلي</button>
         </div>
         <button id="igCustomizeBtn" class="btn-secondary" style="width: 100%; margin-bottom: 10px;" type="button" data-i18n="igCustomizeBtn">تخصيص أماكن وأحجام الأزرار</button>
+        <button id="igResetMatchBtn" class="btn-danger-outline hidden" style="width: 100%; margin-bottom: 10px;" type="button" data-i18n="igResetMatchBtn">إعادة الجولة للجميع</button>
         <button id="igResumeBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="igResumeBtn">متابعة اللعب</button>
       </div>
     </div>
@@ -345,6 +347,15 @@
           <button id="exitCancelBtn" class="btn-primary" type="button" data-i18n="exitConfirmNo">متابعة اللعب</button>
           <button id="exitConfirmBtn" class="btn-secondary" type="button" data-i18n="exitConfirmYes">نعم، خروج</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Host Disconnect / Connection Lost Modal -->
+    <div id="disconnectModal" class="modal-overlay hidden">
+      <div class="modal-card">
+        <h3 data-i18n="disconnectTitle" style="color: var(--accent-2); margin-bottom: 8px;">انقطع الاتصال بالسيرفر</h3>
+        <p class="brand-subtitle" data-i18n="disconnectDesc" style="margin-bottom: 16px; font-size: 13px;">أغلق المضيف الغرفة أو انقطع الاتصال بالشبكة المحلية.</p>
+        <button id="disconnectBackBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="disconnectBackBtn">العودة للقائمة</button>
       </div>
     </div>
 

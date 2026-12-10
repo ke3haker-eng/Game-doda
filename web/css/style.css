@@ -850,3 +850,20 @@ html, body {
   height: 100%;
   display: block;
 }
+
+.btn-danger-outline {
+  background: rgba(255, 42, 122, 0.12);
+  color: var(--accent-2);
+  border: 1px solid rgba(255, 42, 122, 0.55);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.12s ease;
+}
+.btn-danger-outline:hover { background: rgba(255, 42, 122, 0.22); }
+.btn-danger-outline:active { transform: scale(0.97); }
+.ping-good { color: #00e676 !important; }
+.ping-mid { color: #ffd54f !important; }
+.ping-bad { color: #ff2a7a !important; }

@@ -12,6 +12,13 @@
   let connectedPeers = new Map();
   let kickedIds = new Set();
   let callbacks = {};
+  let voluntaryLeave = false;
+  let pingInterval = null;
+  let currentPingMs = 0;
+
+  function clearPingTimer() {
+    if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
+  }
 
   function getOrCreateDeviceId() {
     try {
@@ -46,6 +53,8 @@
   }
 
   function stopHostServer() {
+    voluntaryLeave = true;
+    clearPingTimer();
     if (ws) { try { ws.close(); } catch (e) {} ws = null; }
     if (global.AndroidBridge && global.AndroidBridge.stopHotspotServer) {
       global.AndroidBridge.stopHotspotServer();
@@ -59,6 +68,8 @@
   }
 
   function leaveServer() {
+    voluntaryLeave = true;
+    clearPingTimer();
     if (role === 'client') {
       send({ type: 'leave', id: myClientId });
     }
@@ -152,7 +163,11 @@
     if (ws && ws.readyState === WebSocket.OPEN && role === 'client') {
       return Promise.resolve(true);
     }
+    voluntaryLeave = true;
+    clearPingTimer();
     if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+    voluntaryLeave = false;
+    currentPingMs = 0;
     role = 'client';
     myClientId = getOrCreateDeviceId();
     const cleanIp = ip.trim().replace(/^ws:\/\//, '').split(':')[0];
@@ -169,11 +184,21 @@
           clearTimeout(timer);
           settled = true;
           send({ type: 'join', id: myClientId, name: playerName, skin: skinId });
+          send({ type: 'ping', id: myClientId, t: Date.now() });
+          clearPingTimer();
+          pingInterval = setInterval(() => {
+            if (role === 'client' && ws && ws.readyState === WebSocket.OPEN) {
+              send({ type: 'ping', id: myClientId, t: Date.now() });
+            }
+          }, 2000);
           resolve(true);
         };
         ws.onmessage = (evt) => handleMessage(evt.data);
         ws.onerror = () => { if (!settled) { clearTimeout(timer); settled = true; reject(new Error('error')); } };
-        ws.onclose = () => { if (callbacks.onDisconnected) callbacks.onDisconnected(); };
+        ws.onclose = () => {
+          clearPingTimer();
+          if (!voluntaryLeave && callbacks.onDisconnected) callbacks.onDisconnected();
+        };
       } catch (e) {
         if (!settled) { settled = true; reject(e); }
       }
@@ -202,6 +227,8 @@
         if (callbacks.onRemoteInput) callbacks.onRemoteInput(msg);
       } else if (msg.type === 'respawn' && msg.id !== myClientId) {
         if (callbacks.onRemoteRespawn) callbacks.onRemoteRespawn(msg);
+      } else if (msg.type === 'ping' && msg.id) {
+        send({ type: 'pong', targetId: msg.id, t: msg.t });
       }
     } else if (role === 'client') {
       if (msg.type === 'lobby_state' && callbacks.onLobbyState) {
@@ -213,6 +240,11 @@
         callbacks.onMatchStart(msg);
       } else if (msg.type === 'state' && callbacks.onWorldState) {
         callbacks.onWorldState(msg);
+      } else if (msg.type === 'kill_event' && callbacks.onKillEvent) {
+        callbacks.onKillEvent(msg);
+      } else if (msg.type === 'pong' && msg.targetId === myClientId) {
+        currentPingMs = Math.max(1, Date.now() - (msg.t || Date.now()));
+        if (callbacks.onPingUpdate) callbacks.onPingUpdate(currentPingMs);
       }
     }
   }
@@ -225,6 +257,8 @@
 
   function broadcastMatchStart(config) { send({ type: 'start', config }); }
   function broadcastState(statePayload) { if (role === 'host') send({ type: 'state', ...statePayload }); }
+  function broadcastKillEvent(payload) { if (role === 'host') send({ type: 'kill_event', ...payload }); }
+  function getPingMs() { return currentPingMs; }
   function sendInput(angle, boosting) { if (role === 'client') send({ type: 'input', id: myClientId, angle, boosting }); }
   function sendRespawn(name, skin) { if (role === 'client') send({ type: 'respawn', id: myClientId, name, skin }); }
   function getConnectedPeers() { return Array.from(connectedPeers.values()); }
@@ -244,6 +278,8 @@
     joinServer,
     broadcastMatchStart,
     broadcastState,
+    broadcastKillEvent,
+    getPingMs,
     sendInput,
     sendRespawn,
     getConnectedPeers

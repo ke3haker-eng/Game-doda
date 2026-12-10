@@ -107,7 +107,12 @@
       exitConfirmTitle: 'تأكيد الخروج',
       exitConfirmDesc: 'هل تريد الخروج من المباراة والعودة إلى القائمة الرئيسية؟',
       exitConfirmYes: 'نعم، خروج',
-      exitConfirmNo: 'متابعة اللعب'
+      exitConfirmNo: 'متابعة اللعب',
+      pingLabel: 'البينج',
+      igResetMatchBtn: 'إعادة الجولة للجميع',
+      disconnectTitle: 'انقطع الاتصال بالسيرفر',
+      disconnectDesc: 'أغلق المضيف الغرفة أو انقطع الاتصال بالشبكة المحلية.',
+      disconnectBackBtn: 'العودة للقائمة'
     },
     en: {
       gameTitle: 'SerpentArena 3D',
@@ -214,7 +219,12 @@
       exitConfirmTitle: 'Leave Match?',
       exitConfirmDesc: 'Are you sure you want to exit the match and return to the main menu?',
       exitConfirmYes: 'Yes, Exit',
-      exitConfirmNo: 'Stay in Match'
+      exitConfirmNo: 'Stay in Match',
+      pingLabel: 'Ping',
+      igResetMatchBtn: 'Reset Match for All',
+      disconnectTitle: 'Disconnected from Server',
+      disconnectDesc: 'The host closed the room or the LAN connection was lost.',
+      disconnectBackBtn: 'Main Menu'
     }
   };
 
