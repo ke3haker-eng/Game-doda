@@ -493,7 +493,7 @@
       let diff = s.targetAngle - s.angle;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      const maxTurn = Math.max(2.6, 5.4 - s.radius * 0.08) * dt;
+      const maxTurn = Math.max(3.2, 5.4 - s.radius * 0.065) * dt;
       s.angle = Math.abs(diff) <= maxTurn ? s.targetAngle : s.angle + Math.sign(diff) * maxTurn;
 
       const canBoost = s.boosting && s.score > 130;
@@ -573,6 +573,7 @@
     while (pellets.length < getPelletTarget()) spawnPellet();
     while (powerups.length < POWERUP_TARGET_COUNT) spawnPowerup();
 
+    const pendingDeaths = [];
     for (let i = 0; i < snakes.length; i++) {
       const s = snakes[i];
       if (!s.alive) continue;
@@ -588,7 +589,7 @@
           s.targetAngle = Math.atan2(-head.z, -head.x);
           s.angle = s.targetAngle;
         } else {
-          killSnake(s, null, true);
+          pendingDeaths.push({ victim: s, killer: null, hitWall: true });
           continue;
         }
       }
@@ -599,14 +600,43 @@
         if (i === j) continue;
         const other = snakes[j];
         if (!other.alive || other.spawnShield > 0) continue;
-        const hitDist = s.radius * 0.72 + other.radius * 0.78;
-        let hit = false;
-        for (let segIdx = 0; segIdx < other.segments.length; segIdx++) {
+
+        const bodyHitDist = s.radius * 0.58 + other.radius * 0.68;
+        let hitBody = false;
+        for (let segIdx = 1; segIdx < other.segments.length; segIdx++) {
           const seg = other.segments[segIdx];
-          if (Math.hypot(head.x - seg.x, head.z - seg.z) < hitDist) { hit = true; break; }
+          if (Math.hypot(head.x - seg.x, head.z - seg.z) < bodyHitDist) {
+            hitBody = true;
+            break;
+          }
         }
-        if (hit) { killSnake(s, other, false); break; }
+        if (hitBody) {
+          pendingDeaths.push({ victim: s, killer: other, hitWall: false });
+          break;
+        }
+
+        // Head-to-head check: larger snake wins; equal size favors the snake further ahead
+        const oHead = other.segments[0];
+        const headDist = Math.hypot(head.x - oHead.x, head.z - oHead.z);
+        if (headDist < (s.radius * 0.55 + other.radius * 0.55)) {
+          if (s.score < other.score * 0.92) {
+            pendingDeaths.push({ victim: s, killer: other, hitWall: false });
+            break;
+          } else if (Math.abs(s.score - other.score) <= other.score * 0.08) {
+            const dx = oHead.x - head.x, dz = oHead.z - head.z;
+            const sFwd = Math.cos(s.angle) * dx + Math.sin(s.angle) * dz;
+            const oFwd = Math.cos(other.angle) * (-dx) + Math.sin(other.angle) * (-dz);
+            if (sFwd > oFwd) {
+              pendingDeaths.push({ victim: s, killer: other, hitWall: false });
+              break;
+            }
+          }
+        }
       }
+    }
+
+    for (const d of pendingDeaths) {
+      if (d.victim.alive) killSnake(d.victim, d.killer, d.hitWall);
     }
 
     for (let i = 0; i < snakes.length; i++) {
