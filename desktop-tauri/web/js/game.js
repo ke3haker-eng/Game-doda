@@ -573,6 +573,55 @@
     while (pellets.length < getPelletTarget()) spawnPellet();
     while (powerups.length < POWERUP_TARGET_COUNT) spawnPowerup();
 
+    // Soft Body Repulsion: gently push overlapping body/tail segments apart so trapped tails slide inward
+    for (let i = 0; i < snakes.length; i++) {
+      const a = snakes[i];
+      if (!a.alive || a.spawnShield > 0) continue;
+      for (let j = i + 1; j < snakes.length; j++) {
+        const b = snakes[j];
+        if (!b.alive || b.spawnShield > 0) continue;
+        const minSep = (a.radius + b.radius) * 0.78;
+        const aWeight = b.score > a.score * 1.25 ? 0.85 : (a.score > b.score * 1.25 ? 0.15 : 0.5);
+        const bWeight = 1.0 - aWeight;
+
+        for (let k = 1; k < a.segments.length; k++) {
+          const sa = a.segments[k];
+          for (let m = 1; m < b.segments.length; m += 2) {
+            const sb = b.segments[m];
+            const dx = sa.x - sb.x;
+            const dz = sa.z - sb.z;
+            if (Math.abs(dx) > minSep || Math.abs(dz) > minSep) continue;
+            const d = Math.hypot(dx, dz);
+            if (d < minSep && d > 0.01) {
+              const push = Math.min(4.5, (minSep - d) * 0.45);
+              const nx = dx / d, nz = dz / d;
+              sa.x += nx * push * aWeight;
+              sa.z += nz * push * aWeight;
+              sb.x -= nx * push * bWeight;
+              sb.z -= nz * push * bWeight;
+            }
+          }
+        }
+      }
+    }
+
+    // Re-enforce segment spacing after soft push so bodies stay smooth
+    for (let i = 0; i < snakes.length; i++) {
+      const s = snakes[i];
+      if (!s.alive) continue;
+      for (let k = 1; k < s.segments.length; k++) {
+        const prev = s.segments[k - 1];
+        const curr = s.segments[k];
+        const dx = prev.x - curr.x, dz = prev.z - curr.z;
+        const d = Math.hypot(dx, dz);
+        if (d > SEG_SPACING) {
+          const move = d - SEG_SPACING;
+          curr.x += (dx / d) * move;
+          curr.z += (dz / d) * move;
+        }
+      }
+    }
+
     const pendingDeaths = [];
     for (let i = 0; i < snakes.length; i++) {
       const s = snakes[i];
@@ -601,10 +650,12 @@
         const other = snakes[j];
         if (!other.alive || other.spawnShield > 0) continue;
 
-        const bodyHitDist = s.radius * 0.58 + other.radius * 0.68;
+        const oLen = other.segments.length;
         let hitBody = false;
-        for (let segIdx = 1; segIdx < other.segments.length; segIdx++) {
+        for (let segIdx = 1; segIdx < oLen; segIdx++) {
           const seg = other.segments[segIdx];
+          const taper = segIdx > oLen - 5 ? 0.62 + 0.38 * ((oLen - segIdx) / 5) : 1.0;
+          const bodyHitDist = s.radius * 0.58 + (other.radius * taper) * 0.65;
           if (Math.hypot(head.x - seg.x, head.z - seg.z) < bodyHitDist) {
             hitBody = true;
             break;
