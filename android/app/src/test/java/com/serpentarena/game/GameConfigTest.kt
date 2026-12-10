@@ -6,8 +6,8 @@ import org.junit.Test
 class GameConfigTest {
     @Test
     fun versionMatchesReleaseSpec() {
-        assertEquals(21, BuildConfig.VERSION_CODE)
-        assertEquals("1.2.1", BuildConfig.VERSION_NAME)
+        assertEquals(22, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.2", BuildConfig.VERSION_NAME)
     }
 
     @Test

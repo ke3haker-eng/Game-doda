@@ -1,0 +1,11 @@
+{
+  "appId": "com.serpentarena.game",
+  "appName": "SerpentArena 3D",
+  "webDir": "web",
+  "bundledWebRuntime": false,
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "scrollEnabled": false
+  }
+}

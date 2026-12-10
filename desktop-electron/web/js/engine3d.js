@@ -612,7 +612,8 @@
       this.camPos[2] = this.camTarget[2] + 185 * this.camZoom;
 
       const aspect = this.width / Math.max(1, this.height);
-      Mat4.perspective(this.projMatrix, (48 * Math.PI) / 180, aspect, 10, 4500);
+      const fovDeg = aspect < 1.0 ? 58 : (aspect < 1.45 ? 52 : 48);
+      Mat4.perspective(this.projMatrix, (fovDeg * Math.PI) / 180, aspect, 10, 4500);
       Mat4.lookAt(this.viewMatrix, this.camPos, this.camTarget, [0, 1, 0]);
       Mat4.multiply(this.vpMatrix, this.projMatrix, this.viewMatrix);
     }
