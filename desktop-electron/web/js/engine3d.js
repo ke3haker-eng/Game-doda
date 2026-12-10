@@ -656,7 +656,8 @@
       Mat4.lookAt(this.viewMatrix, this.camPos, this.camTarget, [0, 1, 0]);
       Mat4.multiply(this.vpMatrix, this.projMatrix, this.viewMatrix);
 
-      // Mesh program already active
+      const ml = this.meshLocs;
+      gl.useProgram(this.meshProg);
       gl.uniformMatrix4fv(ml.uVP, false, this.vpMatrix);
       gl.uniform3fv(ml.uCamPos, this.camPos);
       gl.uniform1f(ml.uDark, this.darkMode ? 1.0 : 0.0);
