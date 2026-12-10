@@ -103,7 +103,11 @@
       skinsModalTitle: 'اختر مظهر الأفعى',
       botsModalTitle: 'إعدادات البوتات والذكاء',
       gfxModalTitle: 'جودة الرسومات والأداء',
-      closeBtn: 'تم'
+      closeBtn: 'تم',
+      exitConfirmTitle: 'تأكيد الخروج',
+      exitConfirmDesc: 'هل تريد الخروج من المباراة والعودة إلى القائمة الرئيسية؟',
+      exitConfirmYes: 'نعم، خروج',
+      exitConfirmNo: 'متابعة اللعب'
     },
     en: {
       gameTitle: 'SerpentArena 3D',
@@ -206,7 +210,11 @@
       skinsModalTitle: 'Select Serpent Skin',
       botsModalTitle: 'Bots & AI Settings',
       gfxModalTitle: 'Graphics & Performance',
-      closeBtn: 'Done'
+      closeBtn: 'Done',
+      exitConfirmTitle: 'Leave Match?',
+      exitConfirmDesc: 'Are you sure you want to exit the match and return to the main menu?',
+      exitConfirmYes: 'Yes, Exit',
+      exitConfirmNo: 'Stay in Match'
     }
   };
 

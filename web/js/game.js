@@ -98,6 +98,7 @@
 
   let engine = null;
   let previewEngine = null;
+  let modalPreviewEngine = null;
   let running = false;
   let paused = false;
   let customizerFromMatch = false;
@@ -173,6 +174,7 @@
   function applyGraphicsMode() {
     if (engine) engine.setGraphicsMode(graphicsMode);
     if (previewEngine) previewEngine.setGraphicsMode(graphicsMode);
+    if (modalPreviewEngine) modalPreviewEngine.setGraphicsMode(graphicsMode);
     const k = getGfxKey(graphicsMode);
     const lbl = document.getElementById('gfxBtnLabel');
     if (lbl && global.I18N) {
@@ -193,6 +195,7 @@
     document.body.classList.toggle('light-theme', !darkMode);
     if (engine) engine.setDarkMode(darkMode);
     if (previewEngine) previewEngine.setDarkMode(darkMode);
+    if (modalPreviewEngine) modalPreviewEngine.setDarkMode(darkMode);
     const themeLabel = document.getElementById('themeBtnLabel');
     if (themeLabel && global.I18N) {
       themeLabel.setAttribute('data-i18n', darkMode ? 'themeDark' : 'themeLight');
@@ -213,6 +216,8 @@
     if (skinSub && global.I18N) skinSub.textContent = global.I18N.t(skinObj.nameKey);
     const previewName = document.getElementById('previewSkinName');
     if (previewName && global.I18N) previewName.textContent = global.I18N.t(skinObj.nameKey);
+    const modalPreviewName = document.getElementById('modalPreviewSkinName');
+    if (modalPreviewName && global.I18N) modalPreviewName.textContent = global.I18N.t(skinObj.nameKey);
 
     const botsSub = document.getElementById('lobbyBotsSub');
     if (botsSub && global.I18N) {
@@ -776,11 +781,15 @@
 
   function previewLoop(now) {
     const menuVisible = !document.getElementById('menuScreen').classList.contains('hidden');
-    if (menuVisible && previewEngine) {
+    if (menuVisible) {
       const dt = Math.min(0.05, Math.max(0.001, (now - previewLastTime) / 1000));
       previewLastTime = now;
       const skin = SKINS.find(s => s.id === selectedSkin) || SKINS[0];
-      previewEngine.renderPreview(skin.fn, dt);
+      if (previewEngine) previewEngine.renderPreview(skin.fn, dt);
+      const skinsModalOpen = !document.getElementById('skinsModal')?.classList.contains('hidden');
+      if (skinsModalOpen && modalPreviewEngine) {
+        modalPreviewEngine.renderPreview(skin.fn, dt);
+      }
     }
     requestAnimationFrame(previewLoop);
   }
@@ -1200,6 +1209,20 @@
 
     document.getElementById('exitMatchBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
+      if (global.Network.getRole() === 'solo') paused = true;
+      document.getElementById('exitConfirmModal')?.classList.remove('hidden');
+    });
+
+    document.getElementById('exitCancelBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('exitConfirmModal')?.classList.add('hidden');
+      paused = false;
+      lastTime = performance.now();
+    });
+
+    document.getElementById('exitConfirmBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('exitConfirmModal')?.classList.add('hidden');
       running = false;
       global.SoundFX.stopBoost();
       global.Network.stopHostServer();
@@ -1303,6 +1326,10 @@
     const previewCanvas = document.getElementById('previewCanvas');
     if (previewCanvas) {
       previewEngine = new global.Engine3D(previewCanvas, null, true);
+    }
+    const modalPreviewCanvas = document.getElementById('modalPreviewCanvas');
+    if (modalPreviewCanvas) {
+      modalPreviewEngine = new global.Engine3D(modalPreviewCanvas, null, true);
     }
 
     global.Controls.init({

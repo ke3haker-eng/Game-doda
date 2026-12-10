@@ -135,12 +135,18 @@
       </div>
     </div>
 
-    <!-- Skins Modal -->
+    <!-- Skins Modal with Live 3D Preview -->
     <div id="skinsModal" class="modal-overlay hidden">
-      <div class="modal-card modal-wide">
+      <div class="modal-card modal-skins-wide">
         <h3 data-i18n="skinsModalTitle" style="margin-bottom: 12px; color: var(--accent);">اختر مظهر الأفعى</h3>
-        <div id="skinGrid" class="skin-grid" style="margin-bottom: 14px;"></div>
-        <button id="closeSkinsModalBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="closeBtn">تم</button>
+        <div class="skins-modal-body">
+          <div id="skinGrid" class="skin-grid"></div>
+          <div class="modal-preview-box">
+            <canvas id="modalPreviewCanvas"></canvas>
+            <span id="modalPreviewSkinName" class="showcase-skin-title">سايبر نيون</span>
+          </div>
+        </div>
+        <button id="closeSkinsModalBtn" class="btn-primary" style="width: 100%; margin-top: 12px;" type="button" data-i18n="closeBtn">تم</button>
       </div>
     </div>
 
@@ -327,6 +333,18 @@
         </div>
         <button id="igCustomizeBtn" class="btn-secondary" style="width: 100%; margin-bottom: 10px;" type="button" data-i18n="igCustomizeBtn">تخصيص أماكن وأحجام الأزرار</button>
         <button id="igResumeBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="igResumeBtn">متابعة اللعب</button>
+      </div>
+    </div>
+
+    <!-- Exit Match Confirmation Modal -->
+    <div id="exitConfirmModal" class="modal-overlay hidden">
+      <div class="modal-card">
+        <h3 data-i18n="exitConfirmTitle" style="color: var(--accent-2); margin-bottom: 8px;">تأكيد الخروج</h3>
+        <p class="brand-subtitle" data-i18n="exitConfirmDesc" style="margin-bottom: 16px; font-size: 13px;">هل تريد الخروج من المباراة والعودة إلى القائمة الرئيسية؟</p>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <button id="exitCancelBtn" class="btn-primary" type="button" data-i18n="exitConfirmNo">متابعة اللعب</button>
+          <button id="exitConfirmBtn" class="btn-secondary" type="button" data-i18n="exitConfirmYes">نعم، خروج</button>
+        </div>
       </div>
     </div>
 
