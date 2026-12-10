@@ -107,7 +107,11 @@
         }
       `;
       const floorFS = `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
         varying vec3 vWorldPos;
         uniform float uRadius;
         uniform float uTime;
@@ -129,8 +133,10 @@
           float d = 0.5 - hexDist(gv);
           float hexEdge = 1.0 - smoothstep(0.0, 0.055, d);
 
-          float dist = length(vWorldPos.xz);
-          float radial = clamp(dist / uRadius, 0.0, 1.2);
+          // Normalize by uRadius BEFORE length() so FP16 mediump GPUs never overflow 65504
+          vec2 normPos = vWorldPos.xz / max(uRadius, 1.0);
+          float rawRadial = length(normPos);
+          float radial = clamp(rawRadial, 0.0, 1.2);
 
           vec3 baseDark = mix(vec3(0.045, 0.075, 0.14), vec3(0.02, 0.035, 0.07), radial);
           vec3 lineDark = vec3(0.0, 0.72, 0.92) * 0.24;
@@ -145,15 +151,15 @@
           float hexFill = smoothstep(0.48, 0.1, d) * 0.038;
           col += mix(vec3(1.0), vec3(0.0, 0.85, 1.0), uDark) * hexFill;
 
-          float ringDist = abs(dist - uRadius);
-          float ring = exp(-ringDist * 0.085) * (0.85 + 0.15 * sin(uTime * 4.0));
-          vec3 ringColor = mix(vec3(1.0, 0.22, 0.35), vec3(0.0, 0.95, 1.0), step(dist, uRadius) * 0.35);
-          col = mix(col, ringColor, clamp(ring, 0.0, 1.0));
+          float ringDist = abs(rawRadial - 1.0) * uRadius;
+          float ring = 1.0 - smoothstep(4.0, 22.0, ringDist);
+          vec3 ringColor = vec3(1.0, 0.16, 0.28);
+          col = mix(col, ringColor, ring);
 
-          if (dist > uRadius) {
-            float outsideFade = smoothstep(uRadius, uRadius + 80.0, dist);
+          if (rawRadial > 1.0) {
+            float outsideFade = smoothstep(1.0, 1.05, rawRadial);
             vec3 voidCol = mix(vec3(0.32, 0.45, 0.52), vec3(0.015, 0.02, 0.04), uDark);
-            col = mix(col, voidCol, outsideFade * 0.88);
+            col = mix(col, voidCol, outsideFade * 0.90);
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -650,8 +656,7 @@
       Mat4.lookAt(this.viewMatrix, this.camPos, this.camTarget, [0, 1, 0]);
       Mat4.multiply(this.vpMatrix, this.projMatrix, this.viewMatrix);
 
-      const ml = this.meshLocs;
-      gl.useProgram(this.meshProg);
+      // Mesh program already active
       gl.uniformMatrix4fv(ml.uVP, false, this.vpMatrix);
       gl.uniform3fv(ml.uCamPos, this.camPos);
       gl.uniform1f(ml.uDark, this.darkMode ? 1.0 : 0.0);

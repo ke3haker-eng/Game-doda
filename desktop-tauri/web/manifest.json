@@ -1,7 +1,7 @@
 {
   "name": "SerpentArena 3D",
   "short_name": "SerpentArena",
-  "version": "1.1.3",
+  "version": "1.1.6",
   "description": "3D Slither Arena with AI Bots & Offline Hotspot LAN Multiplayer",
   "start_url": "./index.html",
   "display": "fullscreen",

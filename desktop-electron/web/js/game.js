@@ -101,6 +101,7 @@
   let modalPreviewEngine = null;
   let running = false;
   let paused = false;
+  let activeLoopId = 0;
   let customizerFromMatch = false;
   let lastTime = 0;
   let previewLastTime = 0;
@@ -308,7 +309,8 @@
     running = true;
     paused = false;
     lastTime = performance.now();
-    requestAnimationFrame(loop);
+    const myLoopId = ++activeLoopId;
+    requestAnimationFrame((t) => loop(t, myLoopId));
   }
 
   function startHostMatch() {
@@ -319,7 +321,8 @@
     running = true;
     paused = false;
     lastTime = performance.now();
-    requestAnimationFrame(loop);
+    const myLoopId = ++activeLoopId;
+    requestAnimationFrame((t) => loop(t, myLoopId));
   }
 
   function startClientMatch() {
@@ -329,7 +332,8 @@
     running = true;
     paused = false;
     lastTime = performance.now();
-    requestAnimationFrame(loop);
+    const myLoopId = ++activeLoopId;
+    requestAnimationFrame((t) => loop(t, myLoopId));
   }
 
   function initWorld(includePeers) {
@@ -745,8 +749,8 @@
     }
   }
 
-  function loop(now) {
-    if (!running) return;
+  function loop(now, loopId) {
+    if (!running || (loopId !== undefined && loopId !== activeLoopId)) return;
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
 
@@ -776,7 +780,7 @@
       lbUpdateTimer = 0;
       updateLeaderboardDOM();
     }
-    requestAnimationFrame(loop);
+    requestAnimationFrame((t) => loop(t, loopId));
   }
 
   function previewLoop(now) {
@@ -844,7 +848,7 @@
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = darkMode ? 'rgba(8, 14, 28, 0.72)' : 'rgba(240, 248, 255, 0.78)';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 42, 122, 0.80)'; ctx.lineWidth = 2.0; ctx.stroke();
 
     for (const s of snakes) {
       if (!s.alive) continue;
@@ -1094,7 +1098,8 @@
       global.Controls.setCustomizerActive(true);
       document.getElementById('customizerPanel').classList.remove('hidden');
       running = true; paused = true; lastTime = performance.now();
-      requestAnimationFrame(loop);
+      const myLoopId = ++activeLoopId;
+    requestAnimationFrame((t) => loop(t, myLoopId));
     });
 
     document.getElementById('controlScaleSlider')?.addEventListener('input', (e) => {
