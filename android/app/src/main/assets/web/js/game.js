@@ -4,6 +4,7 @@
   const ARENA_RADIUS = 1650;
   const PELLET_TARGET_COUNT_HIGH = 320;
   const PELLET_TARGET_COUNT_SMOOTH = 180;
+  const PELLET_TARGET_COUNT_SMART = 150;
   const PELLET_TARGET_COUNT_LOW = 110;
   const POWERUP_TARGET_COUNT = 10;
   const BASE_SPEED = 175;
@@ -69,6 +70,8 @@
       this.buffSpeed = 0;
       this.buffDouble = 0;
       this.buffMagnet = 0;
+      this.spawnShield = opts.spawnShield !== undefined ? opts.spawnShield : 3.0;
+      this.targetSegs = null;
 
       const initLen = Math.max(12, Math.floor(this.score / 10));
       this.segments = [];
@@ -103,7 +106,7 @@
   let darkMode = true;
   let selectedSkin = 'neon';
   let botCount = 12;
-  let graphicsMode = 'smooth';
+  let graphicsMode = 'smart';
   let difficulty = 'normal';
   let bestScore = 0;
 
@@ -114,7 +117,9 @@
   let playerId = 'local_player';
   let leaderId = null;
   let netSyncTimer = 0;
+  let clientInputTimer = 0;
   let uiUpdateTimer = 0;
+  let lbUpdateTimer = 0;
   let joinScanInterval = null;
 
   function loadPrefs() {
@@ -126,8 +131,12 @@
       const savedTheme = (global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref('theme') : localStorage.getItem('sa_theme');
       if (savedTheme === 'light') darkMode = false;
-      const savedGfx = (global.AndroidBridge && global.AndroidBridge.loadPref) ? global.AndroidBridge.loadPref('gfx_mode') : localStorage.getItem('sa_gfx');
-      if (savedGfx === 'high' || savedGfx === 'smooth' || savedGfx === 'low') graphicsMode = savedGfx;
+
+      const savedGfx = (global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref('gfx_mode') : localStorage.getItem('sa_gfx');
+      if (savedGfx === 'high' || savedGfx === 'smooth' || savedGfx === 'smart' || savedGfx === 'low') {
+        graphicsMode = savedGfx;
+      }
 
       const savedName = (global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref('player_name') : localStorage.getItem('sa_player_name');
@@ -147,18 +156,39 @@
     } catch (e) {}
   }
 
-  function getPelletTarget() { return graphicsMode === 'high' ? PELLET_TARGET_COUNT_HIGH : (graphicsMode === 'low' ? PELLET_TARGET_COUNT_LOW : PELLET_TARGET_COUNT_SMOOTH); }
+  function getPelletTarget() {
+    if (graphicsMode === 'high') return PELLET_TARGET_COUNT_HIGH;
+    if (graphicsMode === 'smooth') return PELLET_TARGET_COUNT_SMOOTH;
+    if (graphicsMode === 'smart') return PELLET_TARGET_COUNT_SMART;
+    return PELLET_TARGET_COUNT_LOW;
+  }
+
+  function getGfxKey(mode) {
+    if (mode === 'high') return 'gfxHigh';
+    if (mode === 'smooth') return 'gfxSmooth';
+    if (mode === 'low') return 'gfxLow';
+    return 'gfxSmart';
+  }
+
   function applyGraphicsMode() {
     if (engine) engine.setGraphicsMode(graphicsMode);
     if (previewEngine) previewEngine.setGraphicsMode(graphicsMode);
+    const k = getGfxKey(graphicsMode);
     const lbl = document.getElementById('gfxBtnLabel');
     if (lbl && global.I18N) {
-      const k = graphicsMode === 'high' ? 'gfxHigh' : (graphicsMode === 'low' ? 'gfxLow' : 'gfxSmooth');
       lbl.setAttribute('data-i18n', k);
       lbl.textContent = global.I18N.t(k);
     }
-    document.querySelectorAll('.ig-gfx-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-gfx') === graphicsMode));
+    const sub = document.getElementById('lobbyGfxSub');
+    if (sub && global.I18N) {
+      sub.setAttribute('data-i18n', k);
+      sub.textContent = global.I18N.t(k);
+    }
+    document.querySelectorAll('.ig-gfx-btn, .lobby-gfx-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-gfx') === graphicsMode);
+    });
   }
+
   function applyTheme() {
     document.body.classList.toggle('light-theme', !darkMode);
     if (engine) engine.setDarkMode(darkMode);
@@ -167,6 +197,27 @@
     if (themeLabel && global.I18N) {
       themeLabel.setAttribute('data-i18n', darkMode ? 'themeDark' : 'themeLight');
       themeLabel.textContent = global.I18N.t(darkMode ? 'themeDark' : 'themeLight');
+    }
+    const igThemeBtn = document.getElementById('igThemeBtn');
+    if (igThemeBtn && global.I18N) {
+      igThemeBtn.textContent = global.I18N.t(darkMode ? 'themeDark' : 'themeLight');
+    }
+  }
+
+  function updateLobbySummaries() {
+    const bestEl = document.getElementById('lobbyBestScoreVal');
+    if (bestEl) bestEl.textContent = bestScore;
+
+    const skinObj = SKINS.find(s => s.id === selectedSkin) || SKINS[0];
+    const skinSub = document.getElementById('lobbySkinSub');
+    if (skinSub && global.I18N) skinSub.textContent = global.I18N.t(skinObj.nameKey);
+    const previewName = document.getElementById('previewSkinName');
+    if (previewName && global.I18N) previewName.textContent = global.I18N.t(skinObj.nameKey);
+
+    const botsSub = document.getElementById('lobbyBotsSub');
+    if (botsSub && global.I18N) {
+      const diffKey = difficulty === 'hard' ? 'diffHard' : (difficulty === 'easy' ? 'diffEasy' : 'diffNormal');
+      botsSub.textContent = `${botCount} • ${global.I18N.t(diffKey)}`;
     }
   }
 
@@ -198,8 +249,10 @@
 
   function spawnParticles(x, y, z, color, count) {
     if (graphicsMode === 'low') return;
-    for (let i = 0; i < count; i++) {
-      if (particles.length > 260) particles.shift();
+    const cap = graphicsMode === 'smart' ? 120 : 260;
+    const n = graphicsMode === 'smart' ? Math.max(1, Math.ceil(count * 0.5)) : count;
+    for (let i = 0; i < n; i++) {
+      if (particles.length > cap) particles.shift();
       const ang = Math.random() * Math.PI * 2;
       const spd = 45 + Math.random() * 140;
       particles.push({
@@ -212,22 +265,22 @@
   }
 
   function findSafeSpawn() {
-    for (let attempt = 0; attempt < 25; attempt++) {
+    for (let attempt = 0; attempt < 30; attempt++) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = Math.random() * (ARENA_RADIUS * 0.72);
+      const dist = Math.random() * (ARENA_RADIUS * 0.68);
       const x = Math.cos(ang) * dist;
       const z = Math.sin(ang) * dist;
       let safe = true;
       for (const s of snakes) {
         if (!s.alive) continue;
-        for (let i = 0; i < s.segments.length; i += 3) {
-          if (Math.hypot(s.segments[i].x - x, s.segments[i].z - z) < 160) { safe = false; break; }
+        for (let i = 0; i < s.segments.length; i += 2) {
+          if (Math.hypot(s.segments[i].x - x, s.segments[i].z - z) < 300) { safe = false; break; }
         }
         if (!safe) break;
       }
       if (safe) return { x, z };
     }
-    return { x: (Math.random() - 0.5) * 600, z: (Math.random() - 0.5) * 600 };
+    return { x: (Math.random() - 0.5) * 550, z: (Math.random() - 0.5) * 550 };
   }
 
   function spawnBot(idx) {
@@ -237,7 +290,8 @@
     return new Snake({
       id: 'bot_' + idx + '_' + Math.random().toString(36).slice(2, 5),
       name, skinId: skin, isBot: true, x: pos.x, z: pos.z,
-      score: 80 + Math.floor(Math.random() * 240)
+      score: 80 + Math.floor(Math.random() * 240),
+      spawnShield: 2.0
     });
   }
 
@@ -282,7 +336,7 @@
     const pPos = findSafeSpawn();
     snakes.push(new Snake({
       id: playerId, name: playerName, skinId: selectedSkin,
-      isBot: false, x: pPos.x, z: pPos.z, score: 120
+      isBot: false, x: pPos.x, z: pPos.z, score: 120, spawnShield: 3.0
     }));
 
     if (includePeers) {
@@ -290,7 +344,7 @@
         const pos = findSafeSpawn();
         snakes.push(new Snake({
           id: p.id, name: p.name, skinId: p.skin || 'neon',
-          isBot: false, isRemote: true, x: pos.x, z: pos.z, score: 120
+          isBot: false, isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
         }));
       });
     }
@@ -360,9 +414,53 @@
   function stepSimulation(dt) {
     const role = global.Network.getRole();
     if (role === 'client') {
-      if (global.Controls.inputState.hasAngle) {
+      clientInputTimer += dt;
+      if (global.Controls.inputState.hasAngle && clientInputTimer >= 0.032) {
+        clientInputTimer = 0;
         global.Network.sendInput(global.Controls.inputState.angle, global.Controls.inputState.boosting);
       }
+
+      // Smooth 60fps client-side interpolation for jitter-free multiplayer
+      const lerpAlpha = 1 - Math.exp(-22 * dt);
+      for (let i = 0; i < snakes.length; i++) {
+        const s = snakes[i];
+        if (!s.alive) continue;
+        if (s.spawnShield > 0) s.spawnShield = Math.max(0, s.spawnShield - dt);
+        if (s.buffSpeed > 0) s.buffSpeed = Math.max(0, s.buffSpeed - dt);
+        if (s.buffDouble > 0) s.buffDouble = Math.max(0, s.buffDouble - dt);
+        if (s.buffMagnet > 0) s.buffMagnet = Math.max(0, s.buffMagnet - dt);
+
+        if (s.id === playerId) {
+          if (s.boosting || s.buffSpeed > 0) global.SoundFX.startBoost();
+          else global.SoundFX.stopBoost();
+        }
+
+        let angDiff = s.targetAngle - s.angle;
+        while (angDiff > Math.PI) angDiff -= Math.PI * 2;
+        while (angDiff < -Math.PI) angDiff += Math.PI * 2;
+        s.angle += angDiff * lerpAlpha;
+
+        if (s.targetSegs && s.targetSegs.length > 0) {
+          while (s.segments.length < s.targetSegs.length) {
+            const last = s.segments[s.segments.length - 1] || s.targetSegs[s.targetSegs.length - 1];
+            s.segments.push({ x: last.x, z: last.z });
+          }
+          while (s.segments.length > s.targetSegs.length) s.segments.pop();
+
+          for (let k = 0; k < s.segments.length; k++) {
+            const cur = s.segments[k];
+            const tgt = s.targetSegs[k];
+            if (Math.hypot(tgt.x - cur.x, tgt.z - cur.z) > 220) {
+              cur.x = tgt.x;
+              cur.z = tgt.z;
+            } else {
+              cur.x += (tgt.x - cur.x) * lerpAlpha;
+              cur.z += (tgt.z - cur.z) * lerpAlpha;
+            }
+          }
+        }
+      }
+
       updateParticles(dt);
       return;
     }
@@ -371,6 +469,7 @@
       const s = snakes[i];
       if (!s.alive) continue;
 
+      if (s.spawnShield > 0) s.spawnShield = Math.max(0, s.spawnShield - dt);
       if (s.buffSpeed > 0) s.buffSpeed = Math.max(0, s.buffSpeed - dt);
       if (s.buffDouble > 0) s.buffDouble = Math.max(0, s.buffDouble - dt);
       if (s.buffMagnet > 0) s.buffMagnet = Math.max(0, s.buffMagnet - dt);
@@ -430,7 +529,6 @@
       while (s.segments.length > desiredLen && s.segments.length > 10) s.segments.pop();
       s.updateRadius();
 
-      // Magnet Attraction + Eat Pellets
       const magnetRadius = s.buffMagnet > 0 ? 190 : 0;
       const eatDist = s.radius + 14;
       for (let pIdx = pellets.length - 1; pIdx >= 0; pIdx--) {
@@ -450,14 +548,13 @@
         }
       }
 
-      // Collect Power-Ups
       for (let pwIdx = powerups.length - 1; pwIdx >= 0; pwIdx--) {
         const pw = powerups[pwIdx];
         if (Math.hypot(head.x - pw.x, head.z - pw.z) < s.radius + 20) {
           if (pw.type === 'speed') s.buffSpeed = 8.0;
           else if (pw.type === 'double') s.buffDouble = 10.0;
           else if (pw.type === 'magnet') s.buffMagnet = 8.0;
-          if (s.id === playerId) global.SoundFX.playKill();
+          if (s.id === playerId) global.SoundFX.playPowerup();
           spawnParticles(pw.x, 16, pw.z, [1, 0.85, 0.2], 12);
           powerups.splice(pwIdx, 1);
         }
@@ -471,14 +568,28 @@
       const s = snakes[i];
       if (!s.alive) continue;
       const head = s.segments[0];
-      if (Math.hypot(head.x, head.z) > ARENA_RADIUS - s.radius * 0.4) {
-        killSnake(s, null, true);
-        continue;
+      const distFromCenter = Math.hypot(head.x, head.z);
+
+      if (distFromCenter > ARENA_RADIUS - s.radius * 0.4) {
+        if (s.spawnShield > 0) {
+          // Gentle boundary bounce during 3s spawn shield
+          const safeR = ARENA_RADIUS - s.radius * 1.5;
+          head.x = (head.x / distFromCenter) * safeR;
+          head.z = (head.z / distFromCenter) * safeR;
+          s.targetAngle = Math.atan2(-head.z, -head.x);
+          s.angle = s.targetAngle;
+        } else {
+          killSnake(s, null, true);
+          continue;
+        }
       }
+
+      if (s.spawnShield > 0) continue;
+
       for (let j = 0; j < snakes.length; j++) {
         if (i === j) continue;
         const other = snakes[j];
-        if (!other.alive) continue;
+        if (!other.alive || other.spawnShield > 0) continue;
         const hitDist = s.radius * 0.72 + other.radius * 0.78;
         let hit = false;
         for (let segIdx = 0; segIdx < other.segments.length; segIdx++) {
@@ -530,7 +641,7 @@
     if (victim.id === playerId) {
       global.SoundFX.playDeath();
       const finalScore = Math.floor(victim.score);
-      if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); }
+      if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
       showGameOver(finalScore, killer ? killer.name : null, hitWall);
     }
   }
@@ -552,6 +663,7 @@
       kills: s.kills, angle: Number(s.angle.toFixed(2)), radius: Number(s.radius.toFixed(1)),
       boosting: s.boosting, buffSpeed: Number(s.buffSpeed.toFixed(1)),
       buffDouble: Number(s.buffDouble.toFixed(1)), buffMagnet: Number(s.buffMagnet.toFixed(1)),
+      sh: Number(s.spawnShield.toFixed(1)),
       segs: s.segments.map(seg => [Math.round(seg.x), Math.round(seg.z)])
     }));
     const megaPellets = pellets.filter(p => p.value >= 20);
@@ -564,12 +676,36 @@
   function applyRemoteWorldState(msg) {
     if (!msg.snakes) return;
     const prevPlayer = snakes.find(s => s.id === playerId);
-    const wasAlive = prevPlayer ? prevPlayer.alive : true;
+    const wasAlive = prevPlayer ? prevPlayer.alive : false;
 
-    snakes = msg.snakes.map(rs => {
+    const existingMap = new Map();
+    snakes.forEach(s => existingMap.set(s.id, s));
+
+    const nextSnakes = msg.snakes.map(rs => {
+      const existing = existingMap.get(rs.id);
+      if (existing) {
+        existing.name = rs.name;
+        if (existing.skinId !== rs.skinId) {
+          existing.skinId = rs.skinId;
+          existing.skin = SKINS.find(sk => sk.id === rs.skinId) || SKINS[0];
+        }
+        existing.score = rs.score;
+        existing.kills = rs.kills || 0;
+        existing.boosting = !!rs.boosting;
+        existing.buffSpeed = rs.buffSpeed || 0;
+        existing.buffDouble = rs.buffDouble || 0;
+        existing.buffMagnet = rs.buffMagnet || 0;
+        existing.spawnShield = rs.sh || 0;
+        existing.radius = rs.radius || 14;
+        existing.targetAngle = rs.angle;
+        existing.targetSegs = rs.segs.map(pt => ({ x: pt[0], z: pt[1] }));
+        return existing;
+      }
+
       const s = new Snake({
         id: rs.id, name: rs.name, skinId: rs.skinId,
-        x: rs.segs[0][0], z: rs.segs[0][1], score: rs.score, angle: rs.angle
+        x: rs.segs[0][0], z: rs.segs[0][1], score: rs.score, angle: rs.angle,
+        spawnShield: rs.sh || 0
       });
       s.kills = rs.kills || 0;
       s.boosting = !!rs.boosting;
@@ -578,8 +714,11 @@
       s.buffMagnet = rs.buffMagnet || 0;
       s.radius = rs.radius || 14;
       s.segments = rs.segs.map(pt => ({ x: pt[0], z: pt[1] }));
+      s.targetSegs = rs.segs.map(pt => ({ x: pt[0], z: pt[1] }));
       return s;
     });
+
+    snakes = nextSnakes;
 
     if (msg.pellets) {
       pellets = msg.pellets.map(rp => ({
@@ -595,7 +734,9 @@
     const nowPlayer = snakes.find(s => s.id === playerId);
     if (wasAlive && !nowPlayer && running) {
       global.SoundFX.playDeath();
-      showGameOver(prevPlayer ? Math.floor(prevPlayer.score) : 0, null, false);
+      const finalScore = prevPlayer ? Math.floor(prevPlayer.score) : 0;
+      if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
+      showGameOver(finalScore, null, false);
     }
   }
 
@@ -624,6 +765,12 @@
       updateHUD();
       drawMinimap();
     }
+
+    lbUpdateTimer += dt;
+    if (lbUpdateTimer >= 0.50) {
+      lbUpdateTimer = 0;
+      updateLeaderboardDOM();
+    }
     requestAnimationFrame(loop);
   }
 
@@ -648,25 +795,27 @@
     document.getElementById('hudKillsVal').textContent = player ? player.kills : '0';
     document.getElementById('hudRankVal').textContent = rankIdx >= 0 ? `#${rankIdx + 1}` : '-';
 
-    // Active Power-Up Buffs Bar
     const buffBar = document.getElementById('buffHudBar');
     if (buffBar && player) {
       const chips = [];
+      if (player.spawnShield > 0) chips.push(`<span class="buff-chip buff-shield">${global.I18N.t('powerShield')} ${Math.ceil(player.spawnShield)}s</span>`);
       if (player.buffSpeed > 0) chips.push(`<span class="buff-chip buff-speed">${global.I18N.t('powerSpeed')} ${Math.ceil(player.buffSpeed)}s</span>`);
       if (player.buffDouble > 0) chips.push(`<span class="buff-chip buff-double">${global.I18N.t('powerDouble')} ${Math.ceil(player.buffDouble)}s</span>`);
       if (player.buffMagnet > 0) chips.push(`<span class="buff-chip buff-magnet">${global.I18N.t('powerMagnet')} ${Math.ceil(player.buffMagnet)}s</span>`);
       buffBar.innerHTML = chips.join('');
     }
+  }
 
+  function updateLeaderboardDOM() {
     const lbList = document.getElementById('leaderboardList');
-    if (lbList) {
-      lbList.innerHTML = sorted.slice(0, 8).map((s, idx) => `
-        <div class="lb-row ${s.id === playerId ? 'lb-me' : ''}">
-          <span class="lb-rank">${idx + 1}.</span>
-          <span class="lb-name">${escapeHtml(s.name)}</span>
-          <span class="lb-score">${Math.floor(s.score)}</span>
-        </div>`).join('');
-    }
+    if (!lbList) return;
+    const sorted = [...snakes].filter(s => s.alive).sort((a, b) => b.score - a.score);
+    lbList.innerHTML = sorted.slice(0, 8).map((s, idx) => `
+      <div class="lb-row ${s.id === playerId ? 'lb-me' : ''}">
+        <span class="lb-rank">${idx + 1}.</span>
+        <span class="lb-name">${escapeHtml(s.name)}</span>
+        <span class="lb-score">${Math.floor(s.score)}</span>
+      </div>`).join('');
   }
 
   function drawMinimap() {
@@ -742,15 +891,11 @@
         savePref('skin', selectedSkin);
         grid.querySelectorAll('.skin-card').forEach(b => b.classList.remove('selected'));
         btn.classList.add('selected');
-        const skinObj = SKINS.find(s => s.id === selectedSkin);
-        const nameEl = document.getElementById('previewSkinName');
-        if (nameEl && skinObj) nameEl.textContent = global.I18N.t(skinObj.nameKey);
+        updateLobbySummaries();
       });
     });
 
-    const skinObj = SKINS.find(s => s.id === selectedSkin);
-    const nameEl = document.getElementById('previewSkinName');
-    if (nameEl && skinObj) nameEl.textContent = global.I18N.t(skinObj.nameKey);
+    updateLobbySummaries();
   }
 
   let isConnecting = false;
@@ -798,11 +943,14 @@
       global.SoundFX.playClick();
       global.I18N.toggleLanguage();
       renderSkinSelector();
+      applyGraphicsMode();
+      applyTheme();
+      updateLobbySummaries();
     });
 
     document.getElementById('gfxToggleBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
-      graphicsMode = graphicsMode === 'low' ? 'smooth' : (graphicsMode === 'smooth' ? 'high' : 'low');
+      graphicsMode = graphicsMode === 'low' ? 'smart' : (graphicsMode === 'smart' ? 'smooth' : (graphicsMode === 'smooth' ? 'high' : 'low'));
       savePref('gfx_mode', graphicsMode);
       applyGraphicsMode();
     });
@@ -812,20 +960,61 @@
       darkMode = !darkMode;
       savePref('theme', darkMode ? 'dark' : 'light');
       applyTheme();
-    applyGraphicsMode();
+      applyGraphicsMode();
     });
 
     const audioBtn = document.getElementById('audioToggleBtn');
     const syncAudioLabel = () => {
       const lbl = document.getElementById('audioBtnLabel');
+      const igAudio = document.getElementById('igAudioBtn');
+      const key = global.SoundFX.isEnabled() ? 'soundOn' : 'soundOff';
       if (lbl) {
-        const key = global.SoundFX.isEnabled() ? 'soundOn' : 'soundOff';
         lbl.setAttribute('data-i18n', key);
         lbl.textContent = global.I18N.t(key);
       }
+      if (igAudio) igAudio.textContent = global.I18N.t(key);
     };
     syncAudioLabel();
     audioBtn?.addEventListener('click', () => { global.SoundFX.toggle(); syncAudioLabel(); });
+
+    // Lobby Modals (Skins, Bots, Graphics)
+    document.getElementById('openSkinsModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('skinsModal')?.classList.remove('hidden');
+    });
+    document.getElementById('closeSkinsModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('skinsModal')?.classList.add('hidden');
+    });
+
+    document.getElementById('openBotsModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('botsModal')?.classList.remove('hidden');
+    });
+    document.getElementById('closeBotsModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('botsModal')?.classList.add('hidden');
+      updateLobbySummaries();
+    });
+
+    document.getElementById('openGfxModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      applyGraphicsMode();
+      document.getElementById('gfxModal')?.classList.remove('hidden');
+    });
+    document.getElementById('closeGfxModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('gfxModal')?.classList.add('hidden');
+    });
+
+    document.querySelectorAll('.lobby-gfx-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        global.SoundFX.playClick();
+        graphicsMode = btn.getAttribute('data-gfx');
+        savePref('gfx_mode', graphicsMode);
+        applyGraphicsMode();
+      });
+    });
 
     const botSlider = document.getElementById('botCountSlider');
     const botVal = document.getElementById('botCountVal');
@@ -833,14 +1022,16 @@
       const parsedBots = parseInt(botSlider.value, 10);
       botCount = Number.isNaN(parsedBots) ? 12 : parsedBots;
       if (botVal) botVal.textContent = botCount;
+      updateLobbySummaries();
     });
 
-    document.querySelectorAll('.diff-btn').forEach(btn => {
+    document.querySelectorAll('#botsModal .diff-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         global.SoundFX.playClick();
         difficulty = btn.getAttribute('data-diff');
-        document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('#botsModal .diff-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
+        updateLobbySummaries();
       });
     });
 
@@ -1012,7 +1203,10 @@
         if (running && peer) {
           const pos = findSafeSpawn();
           if (!snakes.some(x => x.id === peer.id)) {
-            snakes.push(new Snake({ id: peer.id, name: peer.name, skinId: peer.skin || 'neon', isRemote: true, x: pos.x, z: pos.z, score: 120 }));
+            snakes.push(new Snake({
+              id: peer.id, name: peer.name, skinId: peer.skin || 'neon',
+              isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
+            }));
           }
           global.Network.broadcastMatchStart({ arenaRadius: ARENA_RADIUS });
         }
@@ -1063,7 +1257,7 @@
         const pos = findSafeSpawn();
         const fresh = new Snake({
           id: msg.id, name: msg.name || 'Player', skinId: msg.skin || 'neon',
-          isRemote: true, x: pos.x, z: pos.z, score: 120
+          isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
         });
         if (idx >= 0) snakes[idx] = fresh;
         else snakes.push(fresh);
@@ -1116,6 +1310,7 @@
     applyGraphicsMode();
     renderSkinSelector();
     bindUI();
+    updateLobbySummaries();
     showScreen('menuScreen');
     previewLastTime = performance.now();
     requestAnimationFrame(previewLoop);

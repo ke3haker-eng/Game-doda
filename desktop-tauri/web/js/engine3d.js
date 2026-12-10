@@ -73,9 +73,9 @@
 
       this.width = 1;
       this.height = 1;
-      this.dpr = this.graphicsMode === 'low' ? 0.72 : (this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2));
       this.darkMode = true;
-      this.graphicsMode = 'smooth';
+      this.graphicsMode = 'smart';
+      this.dpr = 1.0;
 
       this.projMatrix = Mat4.create();
       this.viewMatrix = Mat4.create();
@@ -190,6 +190,7 @@
         uniform vec3 uCamPos;
         uniform float uDark;
         uniform float uRim;
+        uniform float uFastShader;
 
         void main() {
           vec3 N = normalize(vNormal);
@@ -201,8 +202,17 @@
           float backDiff = max(dot(N, vec3(-0.4, 0.3, -0.5)), 0.0) * 0.28;
           float nh = clamp(dot(N, H), 0.001, 1.0);
           float nv = clamp(1.0 - max(dot(N, V), 0.0), 0.001, 1.0);
-          float spec = pow(nh, 32.0) * 0.55;
-          float rim = pow(nv, 2.4) * uRim;
+
+          float spec;
+          float rim;
+          if (uFastShader > 0.5) {
+            float nh2 = nh * nh;
+            spec = nh2 * nh2 * 0.38;
+            rim = nv * nv * uRim;
+          } else {
+            spec = pow(nh, 32.0) * 0.55;
+            rim = pow(nv, 2.4) * uRim;
+          }
 
           float ambient = mix(0.50, 0.38, uDark);
           vec3 lit = uColor * (ambient + diff * 0.68 + backDiff) + vec3(1.0) * spec;
@@ -222,7 +232,6 @@
       this.crownMesh = this.buildCrown();
       this.ringMesh = this.buildTorus(1.0, 0.22, 16, 8);
 
-      // Cache WebGL locations once for maximum mobile FPS
       this.floorLocs = {
         aPos: gl.getAttribLocation(this.floorProg, 'aPos'),
         uVP: gl.getUniformLocation(this.floorProg, 'uVP'),
@@ -241,7 +250,8 @@
         uEmissive: gl.getUniformLocation(this.meshProg, 'uEmissive'),
         uCamPos: gl.getUniformLocation(this.meshProg, 'uCamPos'),
         uDark: gl.getUniformLocation(this.meshProg, 'uDark'),
-        uRim: gl.getUniformLocation(this.meshProg, 'uRim')
+        uRim: gl.getUniformLocation(this.meshProg, 'uRim'),
+        uFastShader: gl.getUniformLocation(this.meshProg, 'uFastShader')
       };
     }
 
@@ -319,7 +329,6 @@
       return { posBuf, normBuf, idxBuf, count: indices.length };
     }
 
-    // Faceted 3D Hexagonal Gem Crystal for Food
     buildGem() {
       const gl = this.gl;
       const positions = [];
@@ -428,7 +437,9 @@
     }
 
     resize() {
-      this.dpr = this.graphicsMode === 'low' ? 0.72 : (this.graphicsMode === 'smooth' ? 1.0 : Math.min(window.devicePixelRatio || 1, 2));
+      this.dpr = this.graphicsMode === 'low'
+        ? 0.72
+        : ((this.graphicsMode === 'smart' || this.graphicsMode === 'smooth') ? 1.0 : Math.min(window.devicePixelRatio || 1, 2));
       const w = this.canvas.clientWidth || (this.isPreview ? 320 : window.innerWidth);
       const h = this.canvas.clientHeight || (this.isPreview ? 240 : window.innerHeight);
       if (this.width !== w || this.height !== h) {
@@ -449,8 +460,9 @@
     setDarkMode(isDark) {
       this.darkMode = !!isDark;
     }
+
     setGraphicsMode(mode) {
-      this.graphicsMode = (mode === 'high' || mode === 'low') ? mode : 'smooth';
+      this.graphicsMode = (mode === 'high' || mode === 'low' || mode === 'smart' || mode === 'smooth') ? mode : 'smart';
       this.sphereMesh = this.graphicsMode === 'high'
         ? this.highSphereMesh
         : (this.graphicsMode === 'low' ? this.ultraLowSphereMesh : this.lowSphereMesh);
@@ -496,7 +508,7 @@
       gl.vertexAttribPointer(normLoc, 3, gl.FLOAT, false, 0, 0);
     }
 
-    // Live 3D Lobby Snake Showcase
+    // Live 3D Lobby Snake Showcase on Holographic Pedestal
     renderPreview(skinFn, dt) {
       const gl = this.gl;
       if (!gl) return;
@@ -507,52 +519,61 @@
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       const aspect = this.width / Math.max(1, this.height);
-      this.camPos = [0, 145, 130];
-      this.camTarget = [0, 8, 0];
+      this.camPos = [0, 138, 136];
+      this.camTarget = [0, 6, 0];
       Mat4.perspective(this.projMatrix, (42 * Math.PI) / 180, aspect, 5, 1000);
       Mat4.lookAt(this.viewMatrix, this.camPos, this.camTarget, [0, 1, 0]);
       Mat4.multiply(this.vpMatrix, this.projMatrix, this.viewMatrix);
 
+      const ml = this.meshLocs;
       gl.useProgram(this.meshProg);
-      const posLoc = gl.getAttribLocation(this.meshProg, 'aPos');
-      const normLoc = gl.getAttribLocation(this.meshProg, 'aNorm');
-      const uVP = gl.getUniformLocation(this.meshProg, 'uVP');
-      const uTrans = gl.getUniformLocation(this.meshProg, 'uTranslation');
-      const uScale = gl.getUniformLocation(this.meshProg, 'uScale');
-      const uRotY = gl.getUniformLocation(this.meshProg, 'uRotY');
-      const uColor = gl.getUniformLocation(this.meshProg, 'uColor');
-      const uEmissive = gl.getUniformLocation(this.meshProg, 'uEmissive');
-      const uCamPos = gl.getUniformLocation(this.meshProg, 'uCamPos');
-      const uDark = gl.getUniformLocation(this.meshProg, 'uDark');
-      const uRim = gl.getUniformLocation(this.meshProg, 'uRim');
+      gl.uniformMatrix4fv(ml.uVP, false, this.vpMatrix);
+      gl.uniform3fv(ml.uCamPos, this.camPos);
+      gl.uniform1f(ml.uDark, this.darkMode ? 1.0 : 0.0);
+      gl.uniform1f(ml.uFastShader, (this.graphicsMode === 'low' || this.graphicsMode === 'smart') ? 1.0 : 0.0);
 
-      gl.uniformMatrix4fv(uVP, false, this.vpMatrix);
-      gl.uniform3fv(uCamPos, this.camPos);
-      gl.uniform1f(uDark, this.darkMode ? 1.0 : 0.0);
-      gl.uniform1f(uRotY, 0);
-      gl.uniform1f(uRim, 0.55);
+      // Holographic Pedestal Rings
+      this.bindMeshAttributes(this.ringMesh, ml.aPos, ml.aNorm);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
+      gl.uniform1f(ml.uRim, 0.8);
+      gl.uniform3f(ml.uTrans, 0, -4, 0);
+      gl.uniform3f(ml.uScale, 68, 4, 68);
+      gl.uniform1f(ml.uRotY, this.time * 0.6);
+      gl.uniform3f(ml.uColor, 0.0, 0.85, 1.0);
+      gl.uniform3f(ml.uEmissive, 0.0, 0.35, 0.48);
+      gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
 
-      this.bindMeshAttributes(this.sphereMesh, posLoc, normLoc);
+      gl.uniform3f(ml.uTrans, 0, -6, 0);
+      gl.uniform3f(ml.uScale, 52, 2.5, 52);
+      gl.uniform1f(ml.uRotY, -this.time * 0.9);
+      gl.uniform3f(ml.uColor, 0.0, 0.55, 0.85);
+      gl.uniform3f(ml.uEmissive, 0.0, 0.2, 0.35);
+      gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+
+      // Preview Snake
+      gl.uniform1f(ml.uRotY, 0);
+      gl.uniform1f(ml.uRim, 0.55);
+      this.bindMeshAttributes(this.sphereMesh, ml.aPos, ml.aNorm);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereMesh.idxBuf);
 
       const segCount = 22;
       const pts = [];
       for (let i = 0; i < segCount; i++) {
         const t = this.time * 2.4 - i * 0.22;
-        const x = Math.sin(t) * 58;
-        const z = Math.sin(t * 2.0) * 26;
+        const x = Math.sin(t) * 52;
+        const z = Math.sin(t * 2.0) * 24;
         pts.push({ x, z });
       }
 
       for (let i = segCount - 1; i >= 0; i--) {
         const p = pts[i];
         const taper = i > segCount - 5 ? 0.6 + 0.4 * ((segCount - i) / 5) : (i === 0 ? 1.15 : 1.0);
-        const r = 11.0 * taper;
+        const r = 10.5 * taper;
         const col = skinFn(i, this.time);
-        gl.uniform3f(uTrans, p.x, r * 0.9, p.z);
-        gl.uniform3f(uScale, r, r * 0.92, r);
-        gl.uniform3fv(uColor, col);
-        gl.uniform3f(uEmissive, col[0] * 0.16, col[1] * 0.16, col[2] * 0.16);
+        gl.uniform3f(ml.uTrans, p.x, r * 0.9 + 4, p.z);
+        gl.uniform3f(ml.uScale, r, r * 0.92, r);
+        gl.uniform3fv(ml.uColor, col);
+        gl.uniform3f(ml.uEmissive, col[0] * 0.16, col[1] * 0.16, col[2] * 0.16);
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
       }
 
@@ -561,20 +582,20 @@
       const h1 = pts[1];
       const ang = Math.atan2(h0.z - h1.z, h0.x - h1.x);
       const cosA = Math.cos(ang), sinA = Math.sin(ang);
-      const hr = 12.6;
+      const hr = 12.1;
       for (let side = -1; side <= 1; side += 2) {
         const ex = h0.x + cosA * hr * 0.58 - sinA * hr * 0.48 * side;
         const ez = h0.z + sinA * hr * 0.58 + cosA * hr * 0.48 * side;
-        gl.uniform3f(uTrans, ex, hr * 1.35, ez);
-        gl.uniform3f(uScale, 4.2, 4.2, 4.2);
-        gl.uniform3f(uColor, 1, 1, 1);
-        gl.uniform3f(uEmissive, 0.2, 0.2, 0.2);
+        gl.uniform3f(ml.uTrans, ex, hr * 1.35 + 4, ez);
+        gl.uniform3f(ml.uScale, 4.0, 4.0, 4.0);
+        gl.uniform3f(ml.uColor, 1, 1, 1);
+        gl.uniform3f(ml.uEmissive, 0.2, 0.2, 0.2);
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
 
-        gl.uniform3f(uTrans, ex + cosA * 1.9, hr * 1.45, ez + sinA * 1.9);
-        gl.uniform3f(uScale, 2.3, 2.3, 2.3);
-        gl.uniform3f(uColor, 0.05, 0.06, 0.1);
-        gl.uniform3f(uEmissive, 0, 0, 0);
+        gl.uniform3f(ml.uTrans, ex + cosA * 1.8, hr * 1.45 + 4, ez + sinA * 1.8);
+        gl.uniform3f(ml.uScale, 2.2, 2.2, 2.2);
+        gl.uniform3f(ml.uColor, 0.05, 0.06, 0.1);
+        gl.uniform3f(ml.uEmissive, 0, 0, 0);
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
       }
     }
@@ -593,7 +614,6 @@
       }
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      // 1. Arena Floor (using cached locations)
       const fl = this.floorLocs;
       gl.useProgram(this.floorProg);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.floorMesh.buf);
@@ -605,7 +625,6 @@
       gl.uniform1f(fl.uDark, darkVal);
       gl.drawArrays(gl.TRIANGLES, 0, this.floorMesh.count);
 
-      // Setup 3D Mesh Shader (using cached locations)
       const ml = this.meshLocs;
       gl.useProgram(this.meshProg);
       const mPosLoc = ml.aPos;
@@ -623,12 +642,13 @@
       gl.uniformMatrix4fv(uVP, false, this.vpMatrix);
       gl.uniform3fv(uCamPos, this.camPos);
       gl.uniform1f(uDark, darkVal);
+      gl.uniform1f(ml.uFastShader, (this.graphicsMode === 'low' || this.graphicsMode === 'smart') ? 1.0 : 0.0);
 
       const viewRange = 680 * this.camZoom;
       const cx = this.camTarget[0];
       const cz = this.camTarget[2];
 
-      // 2. Draw Rotating 3D Gem Crystals (Upgraded Food!)
+      // 2. Draw Rotating 3D Gem Crystals
       this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
       gl.uniform1f(uRim, 0.45);
       for (let i = 0; i < state.pellets.length; i++) {
@@ -645,7 +665,7 @@
         gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
       }
 
-      // 3. Draw Scattered Power-Ups (Crystal + Orbiting Halo Ring)
+      // 3. Draw Scattered Power-Ups
       if (state.powerups && state.powerups.length > 0) {
         for (let i = 0; i < state.powerups.length; i++) {
           const pw = state.powerups[i];
@@ -690,15 +710,20 @@
       }
 
       const labelQueue = [];
+      const shieldQueue = [];
+      const smartRadiusBoost = this.graphicsMode === 'smart' ? 1.07 : 1.0;
+
       for (let sIdx = 0; sIdx < state.snakes.length; sIdx++) {
         const s = state.snakes[sIdx];
         if (!s.alive) continue;
 
         const segs = s.segments;
-        const r = s.radius;
+        const r = s.radius * smartRadiusBoost;
         const hasSpeed = s.buffSpeed > 0;
+        const hasShield = s.spawnShield > 0;
+        const shieldPulse = hasShield ? (0.25 + 0.2 * Math.sin(this.time * 14.0)) : 0.0;
         const boostGlow = (s.boosting || hasSpeed) ? 0.36 : 0.0;
-        gl.uniform1f(uRim, (s.boosting || hasSpeed) ? 0.9 : 0.3);
+        gl.uniform1f(uRim, hasShield ? 1.1 : ((s.boosting || hasSpeed) ? 0.9 : 0.3));
 
         const segStep = (this.graphicsMode === 'low' && segs.length > 16) ? 2 : 1;
         for (let i = segs.length - 1; i >= 1; i -= segStep) {
@@ -710,7 +735,12 @@
           gl.uniform3f(uTrans, seg.x, sr * 0.92, seg.z);
           gl.uniform3f(uScale, sr, sr * 0.9, sr);
           gl.uniform3fv(uColor, col);
-          gl.uniform3f(uEmissive, col[0] * boostGlow, col[1] * boostGlow, col[2] * boostGlow);
+          gl.uniform3f(
+            uEmissive,
+            col[0] * boostGlow + shieldPulse * 0.15,
+            col[1] * boostGlow + shieldPulse * 0.55,
+            col[2] * boostGlow + shieldPulse * 0.65
+          );
           gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
         }
 
@@ -721,8 +751,17 @@
           gl.uniform3f(uTrans, head.x, hr * 0.95, head.z);
           gl.uniform3f(uScale, hr, hr * 0.92, hr);
           gl.uniform3fv(uColor, hCol);
-          gl.uniform3f(uEmissive, hCol[0] * (boostGlow + 0.08), hCol[1] * (boostGlow + 0.08), hCol[2] * (boostGlow + 0.08));
+          gl.uniform3f(
+            uEmissive,
+            hCol[0] * (boostGlow + 0.08) + shieldPulse * 0.15,
+            hCol[1] * (boostGlow + 0.08) + shieldPulse * 0.55,
+            hCol[2] * (boostGlow + 0.08) + shieldPulse * 0.65
+          );
           gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+
+          if (hasShield) {
+            shieldQueue.push({ x: head.x, z: head.z, r: hr * 1.9 });
+          }
 
           const cosA = Math.cos(s.angle), sinA = Math.sin(s.angle);
           const eyeFwd = hr * 0.62, eyeSide = hr * 0.48, eyeY = hr * 1.38;
@@ -757,6 +796,23 @@
         }
       }
 
+      // 4b. Draw Spawn Shield Halos
+      if (shieldQueue.length > 0) {
+        this.bindMeshAttributes(this.ringMesh, mPosLoc, mNormLoc);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
+        gl.uniform1f(uRim, 1.0);
+        for (let i = 0; i < shieldQueue.length; i++) {
+          const sh = shieldQueue[i];
+          const pulse = 1.0 + 0.12 * Math.sin(this.time * 10.0);
+          gl.uniform3f(uTrans, sh.x, 10, sh.z);
+          gl.uniform3f(uScale, sh.r * pulse, 6, sh.r * pulse);
+          gl.uniform1f(uRotY, this.time * 5.0);
+          gl.uniform3f(uColor, 0.1, 0.95, 1.0);
+          gl.uniform3f(uEmissive, 0.05, 0.55, 0.75);
+          gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+
       // 5. Crown on #1 Leader
       if (state.leaderId) {
         const leader = state.snakes.find(s => s.id === state.leaderId && s.alive);
@@ -767,6 +823,7 @@
             const cr = leader.radius * 0.85;
             gl.uniform3f(uTrans, head.x, leader.radius * 2.15 + Math.sin(this.time * 4) * 1.5, head.z);
             gl.uniform3f(uScale, cr, cr, cr);
+            gl.uniform1f(uRotY, this.time * 1.8);
             gl.uniform3f(uColor, 1.0, 0.82, 0.15);
             gl.uniform3f(uEmissive, 0.35, 0.25, 0.02);
             gl.uniform1f(uRim, 0.6);

@@ -14,6 +14,7 @@
   let layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
   let customizerActive = false;
   let selectedId = 'joystick';
+  let activeDrag = null; // { id, offsetX, offsetY, touchId }
 
   const inputState = {
     angle: 0,
@@ -251,57 +252,92 @@
       { id: 'minimap', el: mapEl }
     ];
 
+    const startDrag = (id, el, clientX, clientY, touchId) => {
+      if (!customizerActive) return;
+      const rect = el.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      activeDrag = {
+        id,
+        offsetX: clientX - centerX,
+        offsetY: clientY - centerY,
+        touchId: touchId !== undefined ? touchId : null
+      };
+      selectedId = id;
+      updateCustomizerUI();
+    };
+
+    const moveDrag = (clientX, clientY) => {
+      if (!customizerActive || !activeDrag) return;
+      const targetX = clientX - activeDrag.offsetX;
+      const targetY = clientY - activeDrag.offsetY;
+      layout[activeDrag.id].xPct = clamp((targetX / window.innerWidth) * 100, 4, 96);
+      layout[activeDrag.id].yPct = clamp((targetY / window.innerHeight) * 100, 4, 96);
+      applyLayout();
+    };
+
+    const endDrag = () => {
+      if (activeDrag) {
+        activeDrag = null;
+        saveLayout();
+      }
+    };
+
     items.forEach(({ id, el }) => {
       if (!el) return;
-      let dragging = false;
-
-      const startDrag = () => {
-        if (!customizerActive) return;
-        dragging = true;
-        selectedId = id;
-        updateCustomizerUI();
-      };
-
-      const moveDrag = (clientX, clientY) => {
-        if (!customizerActive || !dragging) return;
-        layout[id].xPct = clamp((clientX / window.innerWidth) * 100, 4, 96);
-        layout[id].yPct = clamp((clientY / window.innerHeight) * 100, 4, 96);
-        applyLayout();
-      };
-
-      const endDrag = () => {
-        if (dragging) {
-          dragging = false;
-          saveLayout();
-        }
-      };
 
       el.addEventListener('mousedown', (e) => {
         if (!customizerActive) return;
         e.preventDefault();
         e.stopPropagation();
-        startDrag();
+        startDrag(id, el, e.clientX, e.clientY, null);
       });
-      window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
-      window.addEventListener('mouseup', endDrag);
 
       el.addEventListener('touchstart', (e) => {
         if (!customizerActive) return;
         e.preventDefault();
         e.stopPropagation();
-        startDrag();
+        const t = e.changedTouches[0];
+        if (t) startDrag(id, el, t.clientX, t.clientY, t.identifier);
       }, { passive: false });
-      window.addEventListener('touchmove', (e) => {
-        if (!customizerActive || !dragging) return;
-        const t = e.touches[0];
-        moveDrag(t.clientX, t.clientY);
-      }, { passive: false });
-      window.addEventListener('touchend', endDrag);
     });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!customizerActive || !activeDrag || activeDrag.touchId !== null) return;
+      moveDrag(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', () => {
+      if (activeDrag && activeDrag.touchId === null) endDrag();
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (!customizerActive || !activeDrag || activeDrag.touchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === activeDrag.touchId) {
+          e.preventDefault();
+          moveDrag(t.clientX, t.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    const onTouchFinish = (e) => {
+      if (!activeDrag || activeDrag.touchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === activeDrag.touchId) {
+          endDrag();
+          break;
+        }
+      }
+    };
+    window.addEventListener('touchend', onTouchFinish);
+    window.addEventListener('touchcancel', onTouchFinish);
   }
 
   function setCustomizerActive(active) {
     customizerActive = !!active;
+    activeDrag = null;
     [joyEl, boostEl, hudEl, lbEl, mapEl].forEach(el => {
       if (el) el.classList.toggle('customizing', customizerActive);
     });
