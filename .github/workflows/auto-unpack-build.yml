@@ -1,4 +1,4 @@
-name: Auto Unpack & Build Android + Windows
+name: Auto Unpack & Build All Platforms
 
 on:
   push:
@@ -9,6 +9,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   unpack-and-sync:
@@ -41,10 +43,11 @@ jobs:
           cp -a "$SRC_DIR"/. .
 
           if [ -d "web" ]; then
-            mkdir -p android/app/src/main/assets/web desktop-electron/web desktop-tauri/web
+            mkdir -p android/app/src/main/assets/web desktop-electron/web desktop-tauri/web ios-capacitor/web
             cp -a web/. android/app/src/main/assets/web/
             cp -a web/. desktop-electron/web/
             cp -a web/. desktop-tauri/web/
+            cp -a web/. ios-capacitor/web/
           fi
 
           rm -f SerpentArena3D*.zip
@@ -105,6 +108,69 @@ jobs:
           name: SerpentArena3D-aab-v${{ steps.ver.outputs.version }}
           path: android/app/build/outputs/bundle/release/SerpentArena3D-v*.aab
           if-no-files-found: error
+
+  ios-build:
+    needs: unpack-and-sync
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Prepare Capacitor iOS & Build Unsigned IPA
+        id: ver
+        working-directory: ios-capacitor
+        run: |
+          rm -rf web && mkdir -p web
+          cp -r ../web/* web/
+          npm install
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          sips -z 1024 1024 ../web/icons/icon-512.png --out "$ICON_DIR/AppIcon-512@2x.png"
+
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIRequiresFullScreen true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIStatusBarHidden bool true" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :UIStatusBarHidden true" "$PLIST"
+
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" build
+          else
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" build
+          fi
+          mkdir -p ipa_stage/Payload release-assets
+          cp -r build/Build/Products/Release-iphoneos/App.app ipa_stage/Payload/
+          (cd ipa_stage && zip -rq "../release-assets/SerpentArena3D-v${VERSION}-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SerpentArena3D-ios-ipa-v${{ steps.ver.outputs.version }}
+          path: ios-capacitor/release-assets/SerpentArena3D-v*-unsigned.ipa
+          if-no-files-found: error
+
+  deploy-pwa:
+    needs: unpack-and-sync
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
 
   windows-electron-build:
     needs: unpack-and-sync
@@ -171,7 +237,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [ android-build, windows-electron-build, windows-tauri-build ]
+    needs: [ android-build, ios-build, windows-electron-build, windows-tauri-build ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -193,10 +259,11 @@ jobs:
           body: |
             Automated build for **SerpentArena 3D v${{ steps.ver.outputs.version }}**:
             - Android APK & AAB
-            - Windows Electron Installer (`.exe`)
-            - Windows Tauri Installer (`.exe`)
+            - iOS / iPadOS Unsigned IPA (SideStore / AltStore / Sideloadly)
+            - Windows Electron & Tauri Installers (`.exe`)
           files: |
             artifacts/SerpentArena3D-apk-v*/*
             artifacts/SerpentArena3D-aab-v*/*
+            artifacts/SerpentArena3D-ios-ipa-v*/*
             artifacts/SerpentArena3D-win-electron-v*/*
             artifacts/SerpentArena3D-win-tauri-v*/*
