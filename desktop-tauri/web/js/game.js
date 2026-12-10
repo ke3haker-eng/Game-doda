@@ -798,10 +798,18 @@
     const buffBar = document.getElementById('buffHudBar');
     if (buffBar && player) {
       const chips = [];
-      if (player.spawnShield > 0) chips.push(`<span class="buff-chip buff-shield">${global.I18N.t('powerShield')} ${Math.ceil(player.spawnShield)}s</span>`);
-      if (player.buffSpeed > 0) chips.push(`<span class="buff-chip buff-speed">${global.I18N.t('powerSpeed')} ${Math.ceil(player.buffSpeed)}s</span>`);
-      if (player.buffDouble > 0) chips.push(`<span class="buff-chip buff-double">${global.I18N.t('powerDouble')} ${Math.ceil(player.buffDouble)}s</span>`);
-      if (player.buffMagnet > 0) chips.push(`<span class="buff-chip buff-magnet">${global.I18N.t('powerMagnet')} ${Math.ceil(player.buffMagnet)}s</span>`);
+      if (player.spawnShield > 0) {
+        chips.push(`<span class="buff-chip buff-shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>${Math.ceil(player.spawnShield)}s</span>`);
+      }
+      if (player.buffSpeed > 0) {
+        chips.push(`<span class="buff-chip buff-speed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>${Math.ceil(player.buffSpeed)}s</span>`);
+      }
+      if (player.buffDouble > 0) {
+        chips.push(`<span class="buff-chip buff-double"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>2x ${Math.ceil(player.buffDouble)}s</span>`);
+      }
+      if (player.buffMagnet > 0) {
+        chips.push(`<span class="buff-chip buff-magnet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/></svg>${Math.ceil(player.buffMagnet)}s</span>`);
+      }
       buffBar.innerHTML = chips.join('');
     }
   }

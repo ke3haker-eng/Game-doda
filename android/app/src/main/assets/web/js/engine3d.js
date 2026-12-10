@@ -230,7 +230,11 @@
       this.sphereMesh = this.lowSphereMesh;
       this.gemMesh = this.buildGem();
       this.crownMesh = this.buildCrown();
-      this.ringMesh = this.buildTorus(1.0, 0.22, 16, 8);
+      this.ringMesh = this.buildTorus(1.0, 0.14, 24, 8);
+      this.pedestalRingMesh = this.buildTorus(1.0, 0.038, 36, 10);
+      this.magnetMesh = this.buildMagnet();
+      this.boltMesh = this.buildLightningBolt();
+      this.starMesh = this.buildStar();
 
       this.floorLocs = {
         aPos: gl.getAttribLocation(this.floorProg, 'aPos'),
@@ -436,6 +440,127 @@
       return { posBuf, normBuf, count: positions.length / 3 };
     }
 
+    buildBoxPart(positions, normals, cx, cy, cz, sx, sy, sz) {
+      const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+      const faces = [
+        { n: [0, 0, 1],  v: [[-hx,-hy,hz], [hx,-hy,hz], [hx,hy,hz], [-hx,hy,hz]] },
+        { n: [0, 0, -1], v: [[hx,-hy,-hz], [-hx,-hy,-hz], [-hx,hy,-hz], [hx,hy,-hz]] },
+        { n: [0, 1, 0],  v: [[-hx,hy,hz], [hx,hy,hz], [hx,hy,-hz], [-hx,hy,-hz]] },
+        { n: [0, -1, 0], v: [[-hx,-hy,-hz], [hx,-hy,-hz], [hx,-hy,hz], [-hx,-hy,hz]] },
+        { n: [1, 0, 0],  v: [[hx,-hy,hz], [hx,-hy,-hz], [hx,hy,-hz], [hx,hy,hz]] },
+        { n: [-1, 0, 0], v: [[-hx,-hy,-hz], [-hx,-hy,hz], [-hx,hy,hz], [-hx,hy,-hz]] }
+      ];
+      for (const f of faces) {
+        const p = f.v.map(pt => [pt[0] + cx, pt[1] + cy, pt[2] + cz]);
+        positions.push(...p[0], ...p[1], ...p[2], ...p[0], ...p[2], ...p[3]);
+        for (let k = 0; k < 6; k++) normals.push(f.n[0], f.n[1], f.n[2]);
+      }
+    }
+
+    // 3D Horseshoe Magnet Mesh
+    buildMagnet() {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      const segs = 10;
+      const R = 0.72, thick = 0.34, depth = 0.42;
+      for (let i = 0; i < segs; i++) {
+        const a0 = Math.PI + (i / segs) * Math.PI;
+        const a1 = Math.PI + ((i + 1) / segs) * Math.PI;
+        const am = (a0 + a1) * 0.5;
+        const cx = Math.cos(am) * R;
+        const cy = Math.sin(am) * R - 0.1;
+        this.buildBoxPart(positions, normals, cx, cy, 0, thick, thick, depth);
+      }
+      // Left & right arms
+      this.buildBoxPart(positions, normals, -R, 0.38, 0, thick, 0.95, depth);
+      this.buildBoxPart(positions, normals,  R, 0.38, 0, thick, 0.95, depth);
+
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      return { posBuf, normBuf, count: positions.length / 3 };
+    }
+
+    // 3D Lightning Bolt Mesh (Speed)
+    buildLightningBolt() {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      const pts = [
+        [0.15, 1.15], [-0.55, 0.05], [-0.05, 0.05],
+        [-0.35, -1.15], [0.55, -0.05], [0.05, -0.05]
+      ];
+      const hz = 0.22;
+      const addTri = (a, b, c) => {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        positions.push(...a, ...b, ...c);
+        normals.push(nx/l, ny/l, nz/l, nx/l, ny/l, nz/l, nx/l, ny/l, nz/l);
+      };
+      const cf = [0, 0, hz], cb = [0, 0, -hz];
+      for (let i = 0; i < pts.length; i++) {
+        const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+        const f0 = [p0[0], p0[1], hz], f1 = [p1[0], p1[1], hz];
+        const b0 = [p0[0], p0[1], -hz], b1 = [p1[0], p1[1], -hz];
+        addTri(cf, f0, f1);
+        addTri(cb, b1, b0);
+        addTri(f0, b0, b1);
+        addTri(f0, b1, f1);
+      }
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      return { posBuf, normBuf, count: positions.length / 3 };
+    }
+
+    // 3D Star Mesh (2x Score)
+    buildStar() {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      const pts = [];
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+        const r = i % 2 === 0 ? 1.15 : 0.52;
+        pts.push([Math.cos(a) * r, -Math.sin(a) * r]);
+      }
+      const hz = 0.28;
+      const addTri = (a, b, c) => {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        positions.push(...a, ...b, ...c);
+        normals.push(nx/l, ny/l, nz/l, nx/l, ny/l, nz/l, nx/l, ny/l, nz/l);
+      };
+      const cf = [0, 0, hz], cb = [0, 0, -hz];
+      for (let i = 0; i < pts.length; i++) {
+        const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+        const f0 = [p0[0], p0[1], hz], f1 = [p1[0], p1[1], hz];
+        const b0 = [p0[0], p0[1], -hz], b1 = [p1[0], p1[1], -hz];
+        addTri(cf, f1, f0);
+        addTri(cb, b0, b1);
+        addTri(f0, b1, b0);
+        addTri(f0, f1, b1);
+      }
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      return { posBuf, normBuf, count: positions.length / 3 };
+    }
+
     resize() {
       this.dpr = this.graphicsMode === 'low'
         ? 0.72
@@ -532,23 +657,23 @@
       gl.uniform1f(ml.uDark, this.darkMode ? 1.0 : 0.0);
       gl.uniform1f(ml.uFastShader, (this.graphicsMode === 'low' || this.graphicsMode === 'smart') ? 1.0 : 0.0);
 
-      // Holographic Pedestal Rings
-      this.bindMeshAttributes(this.ringMesh, ml.aPos, ml.aNorm);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
-      gl.uniform1f(ml.uRim, 0.8);
-      gl.uniform3f(ml.uTrans, 0, -4, 0);
-      gl.uniform3f(ml.uScale, 68, 4, 68);
-      gl.uniform1f(ml.uRotY, this.time * 0.6);
-      gl.uniform3f(ml.uColor, 0.0, 0.85, 1.0);
-      gl.uniform3f(ml.uEmissive, 0.0, 0.35, 0.48);
-      gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+      // Sleek Thin Holographic Pedestal Rings
+      this.bindMeshAttributes(this.pedestalRingMesh, ml.aPos, ml.aNorm);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
+      gl.uniform1f(ml.uRim, 0.85);
+      gl.uniform3f(ml.uTrans, 0, -9, 0);
+      gl.uniform3f(ml.uScale, 62, 1.8, 62);
+      gl.uniform1f(ml.uRotY, this.time * 0.5);
+      gl.uniform3f(ml.uColor, 0.0, 0.88, 1.0);
+      gl.uniform3f(ml.uEmissive, 0.0, 0.42, 0.58);
+      gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
 
-      gl.uniform3f(ml.uTrans, 0, -6, 0);
-      gl.uniform3f(ml.uScale, 52, 2.5, 52);
-      gl.uniform1f(ml.uRotY, -this.time * 0.9);
-      gl.uniform3f(ml.uColor, 0.0, 0.55, 0.85);
-      gl.uniform3f(ml.uEmissive, 0.0, 0.2, 0.35);
-      gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+      gl.uniform3f(ml.uTrans, 0, -11, 0);
+      gl.uniform3f(ml.uScale, 44, 1.4, 44);
+      gl.uniform1f(ml.uRotY, -this.time * 0.8);
+      gl.uniform3f(ml.uColor, 0.0, 0.55, 0.92);
+      gl.uniform3f(ml.uEmissive, 0.0, 0.22, 0.38);
+      gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
 
       // Preview Snake
       gl.uniform1f(ml.uRotY, 0);
@@ -674,21 +799,22 @@
           const col = pw.type === 'speed' ? [0.0, 0.95, 1.0]
             : (pw.type === 'double' ? [1.0, 0.84, 0.1] : [0.95, 0.2, 0.95]);
 
-          this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
+          const pwMesh = pw.type === 'magnet' ? this.magnetMesh : (pw.type === 'speed' ? this.boltMesh : this.starMesh);
+          this.bindMeshAttributes(pwMesh, mPosLoc, mNormLoc);
           gl.uniform3f(uTrans, pw.x, bob, pw.z);
-          gl.uniform3f(uScale, 13, 15, 13);
-          gl.uniform1f(uRotY, this.time * 3.5);
+          gl.uniform3f(uScale, 14, 14, 14);
+          gl.uniform1f(uRotY, this.time * 3.2);
           gl.uniform3fv(uColor, col);
           gl.uniform3f(uEmissive, col[0] * 0.65, col[1] * 0.65, col[2] * 0.65);
           gl.uniform1f(uRim, 0.85);
-          gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
+          gl.drawArrays(gl.TRIANGLES, 0, pwMesh.count);
 
-          this.bindMeshAttributes(this.ringMesh, mPosLoc, mNormLoc);
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
-          gl.uniform3f(uTrans, pw.x, 8, pw.z);
-          gl.uniform3f(uScale, 20, 8, 20);
+          this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
+          gl.uniform3f(uTrans, pw.x, 6, pw.z);
+          gl.uniform3f(uScale, 22, 2.5, 22);
           gl.uniform1f(uRotY, -this.time * 2.5);
-          gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
         }
       }
 
