@@ -257,6 +257,9 @@
       this.magnetMesh = this.buildMagnet();
       this.boltMesh = this.buildLightningBolt();
       this.starMesh = this.buildStar();
+      this.shieldMesh = this.buildShieldMesh();
+      this.snowflakeMesh = this.buildSnowflakeMesh();
+      this.spikedOrbMesh = this.buildSpikedOrbMesh();
 
       this.floorLocs = {
         aPos: gl.getAttribLocation(this.floorProg, 'aPos'),
@@ -584,6 +587,144 @@
       return { posBuf, normBuf, count: positions.length / 3 };
     }
 
+    // 3D Heraldic Shield Mesh (Ghost / Phase)
+    buildShieldMesh() {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      const pts = [
+        [0, 1.1], [0.85, 0.92], [0.9, 0.08], [0.56, -0.68],
+        [0, -1.18], [-0.56, -0.68], [-0.9, 0.08], [-0.85, 0.92]
+      ];
+      const hz = 0.24;
+      const addTri = (a, b, c) => {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        positions.push(...a, ...b, ...c);
+        normals.push(nx/l, ny/l, nz/l, nx/l, ny/l, nz/l, nx/l, ny/l, nz/l);
+      };
+      const cf = [0, 0.05, hz + 0.14], cb = [0, 0.05, -(hz + 0.14)];
+      for (let i = 0; i < pts.length; i++) {
+        const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+        const f0 = [p0[0], p0[1], hz], f1 = [p1[0], p1[1], hz];
+        const b0 = [p0[0], p0[1], -hz], b1 = [p1[0], p1[1], -hz];
+        addTri(cf, f1, f0);
+        addTri(cb, b0, b1);
+        addTri(f0, b1, b0);
+        addTri(f0, f1, b1);
+      }
+      // Raised central crest on both sides
+      this.buildBoxPart(positions, normals, 0, 0.08, 0, 0.34, 1.15, hz * 2.55);
+      this.buildBoxPart(positions, normals, 0, 0.18, 0, 0.82, 0.30, hz * 2.55);
+
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      return { posBuf, normBuf, count: positions.length / 3 };
+    }
+
+    // 3D Ice Crystal / Snowflake Mesh (Frost)
+    buildSnowflakeMesh() {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      const addRotBox = (cx, cy, cz, sx, sy, sz, ang) => {
+        const tmpP = [], tmpN = [];
+        this.buildBoxPart(tmpP, tmpN, 0, 0, 0, sx, sy, sz);
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        for (let i = 0; i < tmpP.length; i += 3) {
+          const x = tmpP[i], y = tmpP[i + 1], z = tmpP[i + 2];
+          positions.push(x * ca - y * sa + cx, x * sa + y * ca + cy, z + cz);
+          const nx = tmpN[i], ny = tmpN[i + 1], nz = tmpN[i + 2];
+          normals.push(nx * ca - ny * sa, nx * sa + ny * ca, nz);
+        }
+      };
+      // 3 main intersecting crystalline axes
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3;
+        addRotBox(0, 0, 0, 0.26, 2.25, 0.34, a);
+      }
+      // 6 outer chevron branches
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        const bx = -Math.sin(a) * 0.72;
+        const by = Math.cos(a) * 0.72;
+        addRotBox(bx, by, 0, 0.56, 0.20, 0.26, a + Math.PI / 4);
+        addRotBox(bx, by, 0, 0.56, 0.20, 0.26, a - Math.PI / 4);
+      }
+      // Central crystal core
+      addRotBox(0, 0, 0, 0.52, 0.52, 0.52, Math.PI / 4);
+
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      return { posBuf, normBuf, count: positions.length / 3 };
+    }
+
+    // 3D Spiked Naval Mine Mesh (Hazards)
+    buildSpikedOrbMesh() {
+      const gl = this.gl;
+      const positions = [];
+      const normals = [];
+      // Core body
+      this.buildBoxPart(positions, normals, 0, 0, 0, 1.15, 1.15, 1.15);
+      const addTri = (a, b, c) => {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        positions.push(...a, ...b, ...c);
+        normals.push(nx/l, ny/l, nz/l, nx/l, ny/l, nz/l, nx/l, ny/l, nz/l);
+      };
+      const addSpike = (dir) => {
+        const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+        const d = [dir[0] / len, dir[1] / len, dir[2] / len];
+        const up = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        let tx = up[1] * d[2] - up[2] * d[1];
+        let ty = up[2] * d[0] - up[0] * d[2];
+        let tz = up[0] * d[1] - up[1] * d[0];
+        const tl = Math.hypot(tx, ty, tz) || 1;
+        tx /= tl; ty /= tl; tz /= tl;
+        const bx = d[1] * tz - d[2] * ty;
+        const by = d[2] * tx - d[0] * tz;
+        const bz = d[0] * ty - d[1] * tx;
+
+        const baseR = 0.24, baseD = 0.52, tipD = 1.32;
+        const tip = [d[0] * tipD, d[1] * tipD, d[2] * tipD];
+        const ring = [
+          [d[0]*baseD + tx*baseR, d[1]*baseD + ty*baseR, d[2]*baseD + tz*baseR],
+          [d[0]*baseD + bx*baseR, d[1]*baseD + by*baseR, d[2]*baseD + bz*baseR],
+          [d[0]*baseD - tx*baseR, d[1]*baseD - ty*baseR, d[2]*baseD - tz*baseR],
+          [d[0]*baseD - bx*baseR, d[1]*baseD - by*baseR, d[2]*baseD - bz*baseR]
+        ];
+        for (let i = 0; i < 4; i++) {
+          addTri(ring[i], ring[(i + 1) % 4], tip);
+        }
+      };
+      const dirs = [
+        [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1],
+        [1,1,1], [1,1,-1], [1,-1,1], [1,-1,-1],
+        [-1,1,1], [-1,1,-1], [-1,-1,1], [-1,-1,-1]
+      ];
+      for (const dir of dirs) addSpike(dir);
+
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      return { posBuf, normBuf, count: positions.length / 3 };
+    }
+
     resize() {
       this.dpr = this.graphicsMode === 'low'
         ? 0.72
@@ -885,7 +1026,8 @@
 
           const pwMesh = pw.type === 'magnet' ? this.magnetMesh
             : (pw.type === 'speed' ? this.boltMesh
-            : (pw.type === 'ghost' ? this.sphereMesh : this.starMesh));
+            : (pw.type === 'ghost' ? this.shieldMesh
+            : (pw.type === 'frost' ? this.snowflakeMesh : this.starMesh)));
           this.bindMeshAttributes(pwMesh, mPosLoc, mNormLoc);
           gl.uniform3f(uTrans, pw.x, bob, pw.z);
           gl.uniform3f(uScale, 14, 14, 14);
@@ -909,38 +1051,82 @@
         }
       }
 
-      // 3b. Draw Boost Pads, Warp Portals, Loot Vortex & Crown Pickup
+      // 3b. Draw Boost Pads, Warp Portals, Spiked Hazards, Loot Vortex & Crown Pickup
       if (state.boostPads && state.boostPads.length > 0) {
-        this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
         gl.uniform1f(uRim, 0.95);
         for (let i = 0; i < state.boostPads.length; i++) {
           const bp = state.boostPads[i];
           if (Math.abs(bp.x - cx) > viewRange || Math.abs(bp.z - cz) > viewRange) continue;
           const pulse = 1.0 + 0.1 * Math.sin(this.time * 6 + i);
+          this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
           gl.uniform3f(uTrans, bp.x, 3, bp.z);
           gl.uniform3f(uScale, 36 * pulse, 2.0, 36 * pulse);
           gl.uniform1f(uRotY, this.time * 3.0);
           gl.uniform3f(uColor, 0.0, 0.95, 0.65);
           gl.uniform3f(uEmissive, 0.0, 0.55, 0.35);
           gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+
+          gl.uniform3f(uTrans, bp.x, 5, bp.z);
+          gl.uniform3f(uScale, 20 * (2.0 - pulse), 2.5, 20 * (2.0 - pulse));
+          gl.uniform1f(uRotY, -this.time * 4.5);
+          gl.uniform3f(uColor, 0.35, 1.0, 0.85);
+          gl.uniform3f(uEmissive, 0.15, 0.7, 0.5);
+          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+
+          this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
+          gl.uniform3f(uTrans, bp.x, 12 + Math.sin(this.time * 5 + i) * 3, bp.z);
+          gl.uniform3f(uScale, 8, 10, 8);
+          gl.uniform1f(uRotY, this.time * 4.0);
+          gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
         }
       }
 
       if (state.portals && state.portals.length > 0) {
-        this.bindMeshAttributes(this.ringMesh, mPosLoc, mNormLoc);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
         gl.uniform1f(uRim, 1.0);
         for (let i = 0; i < state.portals.length; i++) {
           const pt = state.portals[i];
           if (Math.abs(pt.x - cx) > viewRange || Math.abs(pt.z - cz) > viewRange) continue;
           const isA = i === 0;
+          const pCol = isA ? [0.1, 0.68, 1.0] : [1.0, 0.45, 0.08];
+          const pEm = isA ? [0.05, 0.38, 0.78] : [0.68, 0.25, 0.03];
+          this.bindMeshAttributes(this.ringMesh, mPosLoc, mNormLoc);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
           gl.uniform3f(uTrans, pt.x, 12, pt.z);
           gl.uniform3f(uScale, 38, 10, 38);
           gl.uniform1f(uRotY, this.time * (isA ? 2.8 : -2.8));
-          gl.uniform3f(uColor, isA ? 0.1 : 1.0, isA ? 0.65 : 0.45, isA ? 1.0 : 0.05);
-          gl.uniform3f(uEmissive, isA ? 0.05 : 0.65, isA ? 0.35 : 0.25, isA ? 0.75 : 0.02);
+          gl.uniform3fv(uColor, pCol);
+          gl.uniform3fv(uEmissive, pEm);
           gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+
+          this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
+          gl.uniform3f(uTrans, pt.x, 16, pt.z);
+          gl.uniform3f(uScale, 25, 5, 25);
+          gl.uniform1f(uRotY, this.time * (isA ? -4.5 : 4.5));
+          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+
+          this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
+          gl.uniform3f(uTrans, pt.x, 17 + Math.sin(this.time * 4 + i) * 3, pt.z);
+          gl.uniform3f(uScale, 10, 14, 10);
+          gl.uniform1f(uRotY, this.time * 3.5);
+          gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
+        }
+      }
+
+      if (state.hazards && state.hazards.length > 0) {
+        this.bindMeshAttributes(this.spikedOrbMesh, mPosLoc, mNormLoc);
+        gl.uniform1f(uRim, 0.9);
+        for (let i = 0; i < state.hazards.length; i++) {
+          const hz = state.hazards[i];
+          if (Math.abs(hz.x - cx) > viewRange || Math.abs(hz.z - cz) > viewRange) continue;
+          const pulse = 1.0 + 0.14 * Math.sin(this.time * 7 + i);
+          gl.uniform3f(uTrans, hz.x, 16, hz.z);
+          gl.uniform3f(uScale, 16 * pulse, 16 * pulse, 16 * pulse);
+          gl.uniform1f(uRotY, this.time * 1.8 + i);
+          gl.uniform3f(uColor, 0.92, 0.10, 0.22);
+          gl.uniform3f(uEmissive, 0.60, 0.04, 0.10);
+          gl.drawArrays(gl.TRIANGLES, 0, this.spikedOrbMesh.count);
         }
       }
 
@@ -984,18 +1170,7 @@
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
       }
 
-      if (state.hazards && state.hazards.length > 0) {
-        for (let i = 0; i < state.hazards.length; i++) {
-          const hz = state.hazards[i];
-          if (Math.abs(hz.x - cx) > viewRange || Math.abs(hz.z - cz) > viewRange) continue;
-          const pulse = 1.0 + 0.15 * Math.sin(this.time * 7 + i);
-          gl.uniform3f(uTrans, hz.x, 16, hz.z);
-          gl.uniform3f(uScale, 17 * pulse, 17 * pulse, 17 * pulse);
-          gl.uniform3f(uColor, 0.85, 0.08, 0.18);
-          gl.uniform3f(uEmissive, 0.55, 0.02, 0.08);
-          gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
-        }
-      }
+
 
       const labelQueue = [];
       const shieldQueue = [];

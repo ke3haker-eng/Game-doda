@@ -1088,3 +1088,43 @@ html, body {
 
 .skin-grid { align-content: start; }
 .tile-icon { width: 32px; height: 32px; }
+
+/* Arena Items Toggle Grid */
+.arena-items-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.arena-item-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.arena-item-toggle .svg-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.arena-item-toggle.active {
+  border-color: var(--accent);
+  background: rgba(0, 229, 255, 0.14);
+  color: var(--text);
+}
+.arena-item-toggle.active .svg-icon {
+  color: var(--accent);
+}
+@media (max-width: 440px) {
+  .arena-items-grid {
+    grid-template-columns: 1fr;
+  }
+}

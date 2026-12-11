@@ -169,7 +169,18 @@
       achievementsTitle: 'الإنجازات',
       achScore3k: '3000 نقطة',
       achKills10: '10 إقصاءات',
-      achRoyale: 'بطل رويال'
+            achRoyale: 'بطل رويال',
+      arenaItemsLabel: 'القدرات وعناصر الساحة (اضغط للتفعيل/الإيقاف)',
+      itemSpeed: 'سرعة فائقة',
+      itemDouble: 'نقاط 2x',
+      itemMagnet: 'مغناطيس',
+      itemGhost: 'درع اختراق',
+      itemFrost: 'تجميد',
+      itemPads: 'منصات تسريع',
+      itemPortals: 'بوابات انتقال',
+      itemHazards: 'كرات تشتيت',
+      itemVortex: 'ثقب جاذب',
+      itemGold: 'كرات ذهبية'
     },
     en: {
       gameTitle: 'SerpentArena 3D',
@@ -338,7 +349,18 @@
       achievementsTitle: 'Badges',
       achScore3k: '3K Club',
       achKills10: '10 Elims',
-      achRoyale: 'Royale Champ'
+            achRoyale: 'Royale Champ',
+      arenaItemsLabel: 'Power-ups & Arena Props (Tap to Toggle)',
+      itemSpeed: 'Hyper Speed',
+      itemDouble: '2x Score',
+      itemMagnet: 'Magnet',
+      itemGhost: 'Ghost Shield',
+      itemFrost: 'Frost Pulse',
+      itemPads: 'Boost Pads',
+      itemPortals: 'Warp Portals',
+      itemHazards: 'Hazard Orbs',
+      itemVortex: 'Loot Vortex',
+      itemGold: 'Golden Core'
     }
   };
 

@@ -156,6 +156,11 @@
   let selectedMode = 'classic';
   let selectedArenaSize = 1650;
   let selectedArenaTheme = 'cyber';
+  const DEFAULT_ARENA_ITEMS = {
+    speed: true, double: true, magnet: true, ghost: true, frost: true,
+    boostPads: true, portals: true, hazards: true, vortex: true, goldenCore: true
+  };
+  let arenaItems = { ...DEFAULT_ARENA_ITEMS };
   let botCount = 12;
   let graphicsMode = 'smart';
   let difficulty = 'normal';
@@ -236,6 +241,19 @@
       const savedATheme = (global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref('arena_theme') : localStorage.getItem('sa_arena_theme');
       if (savedATheme && THEME_INDEX[savedATheme] !== undefined) selectedArenaTheme = savedATheme;
+
+      const savedItems = (global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref('arena_items') : localStorage.getItem('sa_arena_items');
+      if (savedItems) {
+        try {
+          const parsed = JSON.parse(savedItems);
+          if (parsed && typeof parsed === 'object') {
+            for (const k of Object.keys(DEFAULT_ARENA_ITEMS)) {
+              if (typeof parsed[k] === 'boolean') arenaItems[k] = parsed[k];
+            }
+          }
+        } catch (err) {}
+      }
 
       const loadBool = (k) => ((global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref(k) : localStorage.getItem('sa_' + k)) === '1';
@@ -358,9 +376,11 @@
   }
 
   function spawnPowerup() {
+    const enabled = POWERUP_TYPES.filter(t => arenaItems[t] !== false);
+    if (enabled.length === 0) return;
     const angle = Math.random() * Math.PI * 2;
     const dist = (0.15 + Math.random() * 0.72) * currentArenaRadius;
-    const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+    const type = enabled[Math.floor(Math.random() * enabled.length)];
     powerups.push({
       x: Math.cos(angle) * dist,
       z: Math.sin(angle) * dist,
@@ -449,7 +469,7 @@
     playerId = global.Network.getMyId();
     initWorld(true);
     updatePingHudVisibility();
-    global.Network.broadcastMatchStart({ arenaRadius: currentArenaRadius, baseRadius: baseArenaRadius, mode: selectedMode, theme: selectedArenaTheme, forceReset: true });
+    global.Network.broadcastMatchStart({ arenaRadius: currentArenaRadius, baseRadius: baseArenaRadius, mode: selectedMode, theme: selectedArenaTheme, items: arenaItems, forceReset: true });
     showScreen('gameScreen');
     running = true;
     paused = false;
@@ -465,6 +485,9 @@
       if (cfg.arenaRadius) currentArenaRadius = cfg.arenaRadius;
       if (cfg.mode) selectedMode = cfg.mode;
       if (cfg.theme) selectedArenaTheme = cfg.theme;
+      if (cfg.items && typeof cfg.items === 'object') {
+        arenaItems = { ...DEFAULT_ARENA_ITEMS, ...cfg.items };
+      }
     }
     snakes = []; pellets = []; powerups = []; particles = [];
     initArenaProps();
@@ -490,17 +513,23 @@
     crownHolderId = null;
 
     const r = baseArenaRadius;
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      boostPads.push({ x: Math.cos(a) * r * 0.42, z: Math.sin(a) * r * 0.42 });
+    if (arenaItems.boostPads !== false) {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        boostPads.push({ x: Math.cos(a) * r * 0.42, z: Math.sin(a) * r * 0.42 });
+      }
     }
-    portals = [
-      { x: r * 0.54, z: 0 },
-      { x: -r * 0.54, z: 0 }
-    ];
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.8;
-      hazards.push({ x: Math.cos(a) * r * 0.62, z: Math.sin(a) * r * 0.62 });
+    if (arenaItems.portals !== false) {
+      portals = [
+        { x: r * 0.54, z: 0 },
+        { x: -r * 0.54, z: 0 }
+      ];
+    }
+    if (arenaItems.hazards !== false) {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + 0.8;
+        hazards.push({ x: Math.cos(a) * r * 0.62, z: Math.sin(a) * r * 0.62 });
+      }
     }
     if (selectedMode === 'crown') {
       crownPickup = { x: 0, z: 0 };
@@ -751,10 +780,12 @@
       }
     }
 
-    goldenCoreTimer -= dt;
-    if (goldenCoreTimer <= 0) {
-      goldenCoreTimer = 24;
-      spawnPellet((Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 50, [1.0, 0.85, 0.12]);
+    if (arenaItems.goldenCore !== false) {
+      goldenCoreTimer -= dt;
+      if (goldenCoreTimer <= 0) {
+        goldenCoreTimer = 24;
+        spawnPellet((Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 50, [1.0, 0.85, 0.12]);
+      }
     }
 
     if (vortex) {
@@ -769,7 +800,7 @@
         }
       }
       if (vortex.life <= 0) vortex = null;
-    } else {
+    } else if (arenaItems.vortex !== false) {
       vortexCooldown -= dt;
       if (vortexCooldown <= 0) {
         vortexCooldown = 36;
@@ -1568,6 +1599,12 @@
       const hasAlive = snakes.some(s => s.alive);
       specBtn.classList.toggle('hidden', !hasAlive || !!customTitleKey);
     }
+    const playAgainBtn = document.getElementById('playAgainBtn');
+    if (playAgainBtn) {
+      const isClient = global.Network.getRole() === 'client';
+      const hideRespawn = (selectedMode === 'royale' && !customTitleKey) || (isClient && !!customTitleKey);
+      playAgainBtn.classList.toggle('hidden', hideRespawn);
+    }
     modal.classList.remove('hidden');
   }
 
@@ -1670,6 +1707,10 @@
     });
     document.querySelectorAll('.arena-theme-btn').forEach(b => {
       b.classList.toggle('active', b.getAttribute('data-theme') === selectedArenaTheme);
+    });
+    document.querySelectorAll('.arena-item-toggle').forEach(b => {
+      const key = b.getAttribute('data-item');
+      b.classList.toggle('active', arenaItems[key] !== false);
     });
 
     updateLobbySummaries();
@@ -1803,6 +1844,17 @@
         savePref('arena_theme', selectedArenaTheme);
         document.querySelectorAll('.arena-theme-btn').forEach(b => b.classList.toggle('active', b === btn));
         updateLobbySummaries();
+      });
+    });
+
+    document.querySelectorAll('.arena-item-toggle').forEach(btn => {
+      btn.addEventListener('click', () => {
+        global.SoundFX.playClick();
+        const key = btn.getAttribute('data-item');
+        if (!key) return;
+        arenaItems[key] = arenaItems[key] === false;
+        btn.classList.toggle('active', arenaItems[key]);
+        savePref('arena_items', JSON.stringify(arenaItems));
       });
     });
 
@@ -2052,7 +2104,8 @@
         global.Network.sendRespawn(getPlayerName(), selectedSkin, selectedEye, selectedTrail);
         document.getElementById('gameOverModal').classList.add('hidden');
       } else if (global.Network.getRole() === 'host') {
-        respawnHostSnake();
+        if (paused) startHostMatch();
+        else respawnHostSnake();
       } else {
         startSoloMatch();
       }
@@ -2099,12 +2152,19 @@
         if (running && peer) {
           const pos = findSafeSpawn();
           if (!snakes.some(x => x.id === peer.id)) {
+            let assignedTeam = null;
+            if (selectedMode === 'teams') {
+              const cyanCount = snakes.filter(s => s.team === 'cyan').length;
+              const pinkCount = snakes.filter(s => s.team === 'pink').length;
+              assignedTeam = cyanCount <= pinkCount ? 'cyan' : 'pink';
+            }
             snakes.push(new Snake({
               id: peer.id, name: peer.name, skinId: peer.skin || 'neon',
-              isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
+              eyeStyle: peer.eye || 'normal', trailStyle: peer.trail || 'spark',
+              team: assignedTeam, isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
             }));
           }
-          global.Network.broadcastMatchStart({ arenaRadius: currentArenaRadius, baseRadius: baseArenaRadius, mode: selectedMode, theme: selectedArenaTheme });
+          global.Network.broadcastMatchStart({ arenaRadius: currentArenaRadius, baseRadius: baseArenaRadius, mode: selectedMode, theme: selectedArenaTheme, items: arenaItems });
         }
       },
       onPeersChanged: (peers) => {
@@ -2180,7 +2240,9 @@
           global.SoundFX.playDeath();
           const finalScore = msg.victimScore || 0;
           if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
-          showGameOver(finalScore, msg.killerName || null, !!msg.hitWall);
+          if (selectedMode !== 'blitz') {
+            showGameOver(finalScore, msg.killerName || null, !!msg.hitWall);
+          }
         }
       },
       onPingUpdate: (ms) => updatePingDisplay(ms),
