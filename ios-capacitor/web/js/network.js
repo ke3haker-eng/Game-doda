@@ -159,7 +159,7 @@
     });
   }
 
-  function joinServer(ip, playerName, skinId) {
+  function joinServer(ip, playerName, skinId, eyeStyle, trailStyle) {
     if (ws && ws.readyState === WebSocket.OPEN && role === 'client') {
       return Promise.resolve(true);
     }
@@ -183,7 +183,7 @@
         ws.onopen = () => {
           clearTimeout(timer);
           settled = true;
-          send({ type: 'join', id: myClientId, name: playerName, skin: skinId });
+          send({ type: 'join', id: myClientId, name: playerName, skin: skinId, eye: eyeStyle || 'normal', trail: trailStyle || 'spark' });
           send({ type: 'ping', id: myClientId, t: Date.now() });
           clearPingTimer();
           pingInterval = setInterval(() => {
@@ -214,7 +214,7 @@
       if (msg.type === 'join' && msg.id && msg.id !== myClientId) {
         if (kickedIds.has(msg.id)) { send({ type: 'kick', targetId: msg.id }); return; }
         const isNew = !connectedPeers.has(msg.id);
-        connectedPeers.set(msg.id, { id: msg.id, name: msg.name || 'Player', skin: msg.skin || 'neon' });
+        connectedPeers.set(msg.id, { id: msg.id, name: msg.name || 'Player', skin: msg.skin || 'neon', eye: msg.eye || 'normal', trail: msg.trail || 'spark' });
         broadcastLobbyState();
         if (callbacks.onPeersChanged) callbacks.onPeersChanged(Array.from(connectedPeers.values()));
         if (isNew && callbacks.onPeerJoined) callbacks.onPeerJoined(connectedPeers.get(msg.id));
@@ -229,6 +229,8 @@
         if (callbacks.onRemoteRespawn) callbacks.onRemoteRespawn(msg);
       } else if (msg.type === 'ping' && msg.id) {
         send({ type: 'pong', targetId: msg.id, t: msg.t });
+      } else if (msg.type === 'signal' && msg.id && !kickedIds.has(msg.id)) {
+        if (callbacks.onRemoteSignal) callbacks.onRemoteSignal(msg);
       }
     } else if (role === 'client') {
       if (msg.type === 'lobby_state' && callbacks.onLobbyState) {
@@ -245,6 +247,8 @@
       } else if (msg.type === 'pong' && msg.targetId === myClientId) {
         currentPingMs = Math.max(1, Date.now() - (msg.t || Date.now()));
         if (callbacks.onPingUpdate) callbacks.onPingUpdate(currentPingMs);
+      } else if (msg.type === 'match_end' && callbacks.onMatchEnd) {
+        callbacks.onMatchEnd(msg);
       }
     }
   }
@@ -260,7 +264,9 @@
   function broadcastKillEvent(payload) { if (role === 'host') send({ type: 'kill_event', ...payload }); }
   function getPingMs() { return currentPingMs; }
   function sendInput(angle, boosting) { if (role === 'client') send({ type: 'input', id: myClientId, angle, boosting }); }
-  function sendRespawn(name, skin) { if (role === 'client') send({ type: 'respawn', id: myClientId, name, skin }); }
+  function broadcastMatchEnd(payload) { if (role === 'host') send({ type: 'match_end', ...payload }); }
+  function sendRespawn(name, skin, eye, trail) { if (role === 'client') send({ type: 'respawn', id: myClientId, name, skin, eye: eye || 'normal', trail: trail || 'spark' }); }
+  function sendSignal(sig) { if (role === 'client') send({ type: 'signal', id: myClientId, sig }); }
   function getConnectedPeers() { return Array.from(connectedPeers.values()); }
   function setSolo() { stopHostServer(); role = 'solo'; myClientId = 'local_player'; }
 
@@ -279,9 +285,11 @@
     broadcastMatchStart,
     broadcastState,
     broadcastKillEvent,
+    broadcastMatchEnd,
     getPingMs,
     sendInput,
     sendRespawn,
+    sendSignal,
     getConnectedPeers
   };
 })(window);

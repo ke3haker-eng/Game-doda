@@ -67,6 +67,16 @@
           </span>
         </button>
 
+        <button id="openArenaModalBtn" class="lobby-tile-btn" type="button">
+          <span class="tile-icon tile-emerald">
+            <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></svg>
+          </span>
+          <span class="tile-text">
+            <strong data-i18n="btnArena">الساحة والحجم</strong>
+            <small id="lobbyArenaSub">قياسي • سايبر سداسي</small>
+          </span>
+        </button>
+
         <button id="openCustomizerBtn" class="lobby-tile-btn" type="button">
           <span class="tile-icon tile-gold">
             <svg class="svg-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
@@ -105,6 +115,7 @@
           <input id="playerNameInput" class="floating-name-input" type="text" maxlength="16" data-i18n-placeholder="playerNamePlaceholder" placeholder="أدخل اسمك...">
         </div>
         <canvas id="previewCanvas"></canvas>
+        <div id="lobbyBadgesRow" class="lobby-badges-row"></div>
         <div class="showcase-footer">
           <span class="showcase-badge" data-i18n="skinPreviewTitle">معاينة ثلاثية الأبعاد مباشرة</span>
           <span id="previewSkinName" class="showcase-skin-title">سايبر نيون</span>
@@ -113,6 +124,16 @@
 
       <!-- Play & Multiplayer Column -->
       <div class="lobby-side-col">
+        <button id="openModesModalBtn" class="lobby-tile-btn mode-hero-pill" type="button">
+          <span class="tile-icon tile-amber">
+            <svg class="svg-icon" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </span>
+          <span class="tile-text">
+            <strong data-i18n="btnModes">طور اللعب</strong>
+            <small id="lobbyModeSub">كلاسيكي</small>
+          </span>
+        </button>
+
         <button id="playSoloBtn" class="hero-play-btn" type="button">
           <span class="hero-play-icon">
             <svg class="svg-icon" style="width: 24px; height: 24px;" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
@@ -143,9 +164,18 @@
     <!-- Skins Modal with Live 3D Preview -->
     <div id="skinsModal" class="modal-overlay hidden">
       <div class="modal-card modal-skins-wide">
-        <h3 data-i18n="skinsModalTitle" style="margin-bottom: 12px; color: var(--accent);">اختر مظهر الأفعى</h3>
+        <div class="modal-head-tabs">
+          <h3 data-i18n="skinsModalTitle" style="color: var(--accent);">اختر مظهر الأفعى</h3>
+          <div class="cust-tabs">
+            <button class="cust-tab-btn active" data-cust-tab="skins" type="button" data-i18n="tabSkins">المظهر</button>
+            <button class="cust-tab-btn" data-cust-tab="eyes" type="button" data-i18n="tabEyes">العيون</button>
+            <button class="cust-tab-btn" data-cust-tab="trails" type="button" data-i18n="tabTrails">الأثر</button>
+          </div>
+        </div>
         <div class="skins-modal-body">
           <div id="skinGrid" class="skin-grid"></div>
+          <div id="eyeGrid" class="skin-grid hidden"></div>
+          <div id="trailGrid" class="skin-grid hidden"></div>
           <div class="modal-preview-box">
             <canvas id="modalPreviewCanvas"></canvas>
             <span id="modalPreviewSkinName" class="showcase-skin-title">سايبر نيون</span>
@@ -200,6 +230,40 @@
           </button>
         </div>
         <button id="closeGfxModalBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="closeBtn">تم</button>
+      </div>
+    </div>
+
+    <!-- Game Modes Modal -->
+    <div id="modesModal" class="modal-overlay hidden">
+      <div class="modal-card modal-wide" style="text-align: start;">
+        <h3 data-i18n="modesModalTitle" style="margin-bottom: 12px; color: var(--accent);">اختر طور اللعب</h3>
+        <div id="modesGrid" class="modes-grid" style="margin-bottom: 14px;"></div>
+        <button id="closeModesModalBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="closeBtn">تم</button>
+      </div>
+    </div>
+
+    <!-- Arena Size & Theme Modal -->
+    <div id="arenaModal" class="modal-overlay hidden">
+      <div class="modal-card modal-wide" style="text-align: start;">
+        <h3 data-i18n="arenaModalTitle" style="margin-bottom: 12px; color: var(--accent);">إعدادات الساحة والحجم</h3>
+        <div class="config-box" style="margin-bottom: 10px;">
+          <label class="form-label" data-i18n="arenaSizeLabel">حجم الساحة</label>
+          <div class="diff-group">
+            <button class="diff-btn arena-size-btn" data-size="1200" type="button" data-i18n="sizeSmall">صغير (سريع)</button>
+            <button class="diff-btn arena-size-btn active" data-size="1650" type="button" data-i18n="sizeMedium">قياسي (متوازن)</button>
+            <button class="diff-btn arena-size-btn" data-size="2300" type="button" data-i18n="sizeLarge">كبير (ملحمي)</button>
+          </div>
+        </div>
+        <div class="config-box" style="margin-bottom: 14px;">
+          <label class="form-label" data-i18n="arenaThemeLabel">ثيم الساحة</label>
+          <div class="gfx-cards-grid">
+            <button class="gfx-option-card arena-theme-btn active" data-theme="cyber" type="button"><strong data-i18n="themeCyber">سايبر سداسي</strong></button>
+            <button class="gfx-option-card arena-theme-btn" data-theme="lava" type="button"><strong data-i18n="themeLava">حمم بركانية</strong></button>
+            <button class="gfx-option-card arena-theme-btn" data-theme="ice" type="button"><strong data-i18n="themeIce">جليد قطبي</strong></button>
+            <button class="gfx-option-card arena-theme-btn" data-theme="neon" type="button"><strong data-i18n="themeNeon">نيون ليلي</strong></button>
+          </div>
+        </div>
+        <button id="closeArenaModalBtn" class="btn-primary" style="width: 100%;" type="button" data-i18n="closeBtn">تم</button>
       </div>
     </div>
   </section>
@@ -268,7 +332,12 @@
       <div class="hud-stat"><span class="hud-stat-label" data-i18n="length">الطول</span><span id="hudLengthVal" class="hud-stat-val">0</span></div>
       <div class="hud-stat"><span class="hud-stat-label" data-i18n="kills">الإقصاءات</span><span id="hudKillsVal" class="hud-stat-val">0</span></div>
       <div class="hud-stat"><span class="hud-stat-label" data-i18n="rank">الترتيب</span><span id="hudRankVal" class="hud-stat-val">#1</span></div>
+      <div id="hudTimerStat" class="hud-stat hidden"><span class="hud-stat-label" data-i18n="timeLeft">الوقت</span><span id="hudTimerVal" class="hud-stat-val">3:00</span></div>
       <div id="hudPingStat" class="hud-stat hidden"><span class="hud-stat-label" data-i18n="pingLabel">البينج</span><span id="hudPingVal" class="hud-stat-val ping-good">-</span></div>
+    </div>
+    <div id="hudTeamBar" class="hud-team-bar hidden">
+      <span class="team-pill team-cyan"><span data-i18n="teamCyan">السماوي</span>: <strong id="teamCyanVal">0</strong></span>
+      <span class="team-pill team-pink"><span data-i18n="teamPink">الوردي</span>: <strong id="teamPinkVal">0</strong></span>
     </div>
 
     <div id="buffHudBar" class="buff-hud-bar"></div>
@@ -295,6 +364,12 @@
     </div>
 
     <div id="killFeed" class="kill-feed"></div>
+    <div id="quickSignalsBar" class="quick-signals-bar">
+      <button class="sig-btn" data-sig="!" type="button">!</button>
+      <button class="sig-btn" data-sig="★" type="button">★</button>
+      <button class="sig-btn" data-sig="⚡" type="button">⚡</button>
+      <button class="sig-btn" data-sig="GG" type="button">GG</button>
+    </div>
 
     <div id="touchJoystick" class="touch-joystick"><div id="touchJoystickKnob" class="touch-joystick-knob"></div></div>
 
@@ -365,17 +440,24 @@
     </div>
 
     <div id="gameOverModal" class="modal-overlay hidden">
-      <div class="modal-card">
-        <h2 data-i18n="gameOver" style="color: var(--accent-2); margin-bottom: 6px;">انتهت الجولة!</h2>
+      <div class="modal-card modal-wide">
+        <h2 id="goTitle" data-i18n="gameOver" style="color: var(--accent-2); margin-bottom: 4px;">انتهت الجولة!</h2>
         <p id="goReason" class="brand-subtitle"></p>
-        <div class="go-stats">
-          <div class="go-stat-box"><div class="hud-stat-label" data-i18n="finalScore">النتيجة النهائية</div><div id="goFinalScore" class="hud-stat-val" style="font-size: 20px;">0</div></div>
-          <div class="go-stat-box"><div class="hud-stat-label" data-i18n="bestScore">أفضل نتيجة</div><div id="goBestScore" class="hud-stat-val" style="font-size: 20px; color: #ffd54f;">0</div></div>
+        <div id="goMvpRow" class="go-mvp-row"></div>
+        <div class="go-stats" style="grid-template-columns: repeat(3, 1fr);">
+          <div class="go-stat-box"><div class="hud-stat-label" data-i18n="finalScore">النتيجة النهائية</div><div id="goFinalScore" class="hud-stat-val" style="font-size: 19px;">0</div></div>
+          <div class="go-stat-box"><div class="hud-stat-label" data-i18n="kills">الإقصاءات</div><div id="goMatchKills" class="hud-stat-val" style="font-size: 19px; color: #00e676;">0</div></div>
+          <div class="go-stat-box"><div class="hud-stat-label" data-i18n="bestScore">أفضل نتيجة</div><div id="goBestScore" class="hud-stat-val" style="font-size: 19px; color: #ffd54f;">0</div></div>
         </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div id="goStandingsWrap" class="go-standings-wrap">
+          <div class="go-standings-title" data-i18n="standingsTitle">ترتيب اللاعبين في الجولة</div>
+          <div id="goStandingsList" class="go-standings-list"></div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;">
           <button id="goMenuBtn" class="btn-secondary" type="button" data-i18n="mainMenu">القائمة</button>
           <button id="playAgainBtn" class="btn-primary" type="button" data-i18n="playAgain">العب مجدداً</button>
         </div>
+        <button id="spectateNextBtn" class="btn-secondary hidden" style="width: 100%; margin-top: 8px; padding: 8px;" type="button" data-i18n="spectateNext">متابعة لاعب آخر</button>
       </div>
     </div>
   </section>

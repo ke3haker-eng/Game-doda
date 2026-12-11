@@ -1,7 +1,8 @@
 (function (global) {
   'use strict';
 
-  const ARENA_RADIUS = 1650;
+  let baseArenaRadius = 1650;
+  let currentArenaRadius = 1650;
   const PELLET_TARGET_COUNT_HIGH = 320;
   const PELLET_TARGET_COUNT_SMOOTH = 180;
   const PELLET_TARGET_COUNT_SMART = 150;
@@ -11,6 +12,33 @@
   const BOOST_SPEED = 310;
   const HYPER_SPEED = 355;
   const SEG_SPACING = 11.5;
+
+  const GAME_MODES = [
+    { id: 'classic', nameKey: 'modeClassic', descKey: 'modeClassicDesc' },
+    { id: 'royale', nameKey: 'modeRoyale', descKey: 'modeRoyaleDesc' },
+    { id: 'teams', nameKey: 'modeTeams', descKey: 'modeTeamsDesc' },
+    { id: 'blitz', nameKey: 'modeBlitz', descKey: 'modeBlitzDesc' },
+    { id: 'crown', nameKey: 'modeCrown', descKey: 'modeCrownDesc' },
+    { id: 'juggernaut', nameKey: 'modeJuggernaut', descKey: 'modeJuggernautDesc' },
+    { id: 'hardcore', nameKey: 'modeHardcore', descKey: 'modeHardcoreDesc' }
+  ];
+
+  const EYE_STYLES = [
+    { id: 'normal', nameKey: 'eyeNormal', preview: 'radial-gradient(circle, #111 35%, #fff 40%)' },
+    { id: 'angry', nameKey: 'eyeAngry', preview: 'linear-gradient(135deg, #ff1744, #fff)' },
+    { id: 'laser', nameKey: 'eyeLaser', preview: 'radial-gradient(circle, #ffd54f 30%, #ff1744 65%)' },
+    { id: 'cyber', nameKey: 'eyeCyber', preview: 'radial-gradient(circle, #00e5ff 45%, #0a192f 70%)' },
+    { id: 'shades', nameKey: 'eyeShades', preview: 'linear-gradient(135deg, #1a1f2c, #000000)' }
+  ];
+
+  const TRAIL_STYLES = [
+    { id: 'spark', nameKey: 'trailSpark', preview: 'linear-gradient(135deg, #00e5ff, #ff2a7a)', color: null },
+    { id: 'fire', nameKey: 'trailFire', preview: 'linear-gradient(135deg, #ff3d00, #ffd600)', color: [1.0, 0.42, 0.08] },
+    { id: 'ice', nameKey: 'trailIce', preview: 'linear-gradient(135deg, #80deea, #ffffff)', color: [0.65, 0.94, 1.0] },
+    { id: 'star', nameKey: 'trailStar', preview: 'linear-gradient(135deg, #ffd54f, #ffab00)', color: [1.0, 0.86, 0.18] }
+  ];
+
+  const THEME_INDEX = { cyber: 0, lava: 1, ice: 2, neon: 3 };
 
   const SKINS = [
     { id: 'neon', nameKey: 'skinNeon', preview: 'linear-gradient(135deg, #00e5ff, #ff007f)', fn: (i) => i % 4 === 0 ? [1.0, 0.12, 0.55] : [0.0, 0.88, 1.0] },
@@ -48,7 +76,7 @@
     [1.0, 0.84, 0.12], [0.72, 0.35, 1.0], [1.0, 0.5, 0.12]
   ];
 
-  const POWERUP_TYPES = ['speed', 'double', 'magnet'];
+  const POWERUP_TYPES = ['speed', 'double', 'magnet', 'ghost', 'frost'];
 
   class Snake {
     constructor(opts) {
@@ -56,6 +84,9 @@
       this.name = opts.name;
       this.skinId = opts.skinId || 'neon';
       this.skin = SKINS.find(s => s.id === this.skinId) || SKINS[0];
+      this.eyeStyle = opts.eyeStyle || 'normal';
+      this.trailStyle = opts.trailStyle || 'spark';
+      this.team = opts.team || null;
       this.isBot = !!opts.isBot;
       this.isRemote = !!opts.isRemote;
       this.alive = true;
@@ -70,6 +101,14 @@
       this.buffSpeed = 0;
       this.buffDouble = 0;
       this.buffMagnet = 0;
+      this.buffGhost = 0;
+      this.buffFrozen = 0;
+      this.warpCooldown = 0;
+      this.hazardCooldown = 0;
+      this.streakCount = 0;
+      this.streakTimer = 0;
+      this.signalText = '';
+      this.signalTimer = 0;
       this.spawnShield = opts.spawnShield !== undefined ? opts.spawnShield : 3.0;
       this.targetSegs = null;
       this.netPos = null;
@@ -112,15 +151,32 @@
   let previewLastTime = 0;
   let darkMode = true;
   let selectedSkin = 'neon';
+  let selectedEye = 'normal';
+  let selectedTrail = 'spark';
+  let selectedMode = 'classic';
+  let selectedArenaSize = 1650;
+  let selectedArenaTheme = 'cyber';
   let botCount = 12;
   let graphicsMode = 'smart';
   let difficulty = 'normal';
   let bestScore = 0;
+  let achievements = { score3k: false, kills10: false, royale: false };
 
   let snakes = [];
   let pellets = [];
   let powerups = [];
   let particles = [];
+  let boostPads = [];
+  let portals = [];
+  let hazards = [];
+  let vortex = null;
+  let vortexCooldown = 20;
+  let goldenCoreTimer = 18;
+  let crownPickup = null;
+  let crownHolderId = null;
+  let matchTimer = 0;
+  let blitzRespawnQueue = [];
+  let spectateIdx = 0;
   let playerId = 'local_player';
   let leaderId = null;
   let netSyncTimer = 0;
@@ -156,6 +212,36 @@
       const savedSkin = (global.AndroidBridge && global.AndroidBridge.loadPref)
         ? global.AndroidBridge.loadPref('skin') : localStorage.getItem('sa_skin');
       if (savedSkin && SKINS.some(s => s.id === savedSkin)) selectedSkin = savedSkin;
+
+      const savedEye = (global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref('eye_style') : localStorage.getItem('sa_eye_style');
+      if (savedEye && EYE_STYLES.some(e => e.id === savedEye)) selectedEye = savedEye;
+
+      const savedTrail = (global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref('trail_style') : localStorage.getItem('sa_trail_style');
+      if (savedTrail && TRAIL_STYLES.some(t => t.id === savedTrail)) selectedTrail = savedTrail;
+
+      const savedMode = (global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref('game_mode') : localStorage.getItem('sa_game_mode');
+      if (savedMode && GAME_MODES.some(m => m.id === savedMode)) selectedMode = savedMode;
+
+      const savedSize = parseInt((global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref('arena_size') : localStorage.getItem('sa_arena_size'), 10);
+      if (savedSize === 1200 || savedSize === 1650 || savedSize === 2300) {
+        selectedArenaSize = savedSize;
+        baseArenaRadius = savedSize;
+        currentArenaRadius = savedSize;
+      }
+
+      const savedATheme = (global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref('arena_theme') : localStorage.getItem('sa_arena_theme');
+      if (savedATheme && THEME_INDEX[savedATheme] !== undefined) selectedArenaTheme = savedATheme;
+
+      const loadBool = (k) => ((global.AndroidBridge && global.AndroidBridge.loadPref)
+        ? global.AndroidBridge.loadPref(k) : localStorage.getItem('sa_' + k)) === '1';
+      achievements.score3k = loadBool('ach_3k');
+      achievements.kills10 = loadBool('ach_k10');
+      achievements.royale = loadBool('ach_royale');
     } catch (e) {}
   }
 
@@ -167,10 +253,11 @@
   }
 
   function getPelletTarget() {
-    if (graphicsMode === 'high') return PELLET_TARGET_COUNT_HIGH;
-    if (graphicsMode === 'smooth') return PELLET_TARGET_COUNT_SMOOTH;
-    if (graphicsMode === 'smart') return PELLET_TARGET_COUNT_SMART;
-    return PELLET_TARGET_COUNT_LOW;
+    const base = graphicsMode === 'high' ? PELLET_TARGET_COUNT_HIGH
+      : (graphicsMode === 'smooth' ? PELLET_TARGET_COUNT_SMOOTH
+      : (graphicsMode === 'smart' ? PELLET_TARGET_COUNT_SMART : PELLET_TARGET_COUNT_LOW));
+    const mult = baseArenaRadius >= 2200 ? 1.3 : (baseArenaRadius <= 1300 ? 0.75 : 1.0);
+    return Math.round(base * mult);
   }
 
   function getGfxKey(mode) {
@@ -233,11 +320,31 @@
       const diffKey = difficulty === 'hard' ? 'diffHard' : (difficulty === 'easy' ? 'diffEasy' : 'diffNormal');
       botsSub.textContent = `${botCount} • ${global.I18N.t(diffKey)}`;
     }
+
+    const modeObj = GAME_MODES.find(m => m.id === selectedMode) || GAME_MODES[0];
+    const modeSub = document.getElementById('lobbyModeSub');
+    if (modeSub && global.I18N) modeSub.textContent = global.I18N.t(modeObj.nameKey);
+
+    const arenaSub = document.getElementById('lobbyArenaSub');
+    if (arenaSub && global.I18N) {
+      const sKey = selectedArenaSize <= 1300 ? 'sizeSmall' : (selectedArenaSize >= 2200 ? 'sizeLarge' : 'sizeMedium');
+      const tKey = 'theme' + selectedArenaTheme.charAt(0).toUpperCase() + selectedArenaTheme.slice(1);
+      arenaSub.textContent = `${global.I18N.t(sKey)} • ${global.I18N.t(tKey)}`;
+    }
+
+    const badgesRow = document.getElementById('lobbyBadgesRow');
+    if (badgesRow && global.I18N) {
+      badgesRow.innerHTML = [
+        { ok: achievements.score3k, key: 'achScore3k' },
+        { ok: achievements.kills10, key: 'achKills10' },
+        { ok: achievements.royale, key: 'achRoyale' }
+      ].map(b => `<span class="ach-badge ${b.ok ? '' : 'locked'}">${global.I18N.t(b.key)}</span>`).join('');
+    }
   }
 
   function spawnPellet(x, z, value, color) {
     const angle = Math.random() * Math.PI * 2;
-    const dist = Math.sqrt(Math.random()) * (ARENA_RADIUS - 45);
+    const dist = Math.sqrt(Math.random()) * (currentArenaRadius - 45);
     const px = x !== undefined ? x : Math.cos(angle) * dist;
     const pz = z !== undefined ? z : Math.sin(angle) * dist;
     const val = value || (Math.random() < 0.12 ? 25 : 10);
@@ -281,7 +388,7 @@
   function findSafeSpawn() {
     for (let attempt = 0; attempt < 30; attempt++) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = Math.random() * (ARENA_RADIUS * 0.68);
+      const dist = Math.random() * (currentArenaRadius * 0.68);
       const x = Math.cos(ang) * dist;
       const z = Math.sin(ang) * dist;
       let safe = true;
@@ -342,7 +449,7 @@
     playerId = global.Network.getMyId();
     initWorld(true);
     updatePingHudVisibility();
-    global.Network.broadcastMatchStart({ arenaRadius: ARENA_RADIUS, forceReset: true });
+    global.Network.broadcastMatchStart({ arenaRadius: currentArenaRadius, baseRadius: baseArenaRadius, mode: selectedMode, theme: selectedArenaTheme, forceReset: true });
     showScreen('gameScreen');
     running = true;
     paused = false;
@@ -351,10 +458,18 @@
     requestAnimationFrame((t) => loop(t, myLoopId));
   }
 
-  function startClientMatch() {
+  function startClientMatch(cfg) {
     playerId = global.Network.getMyId();
+    if (cfg) {
+      if (cfg.baseRadius) baseArenaRadius = cfg.baseRadius;
+      if (cfg.arenaRadius) currentArenaRadius = cfg.arenaRadius;
+      if (cfg.mode) selectedMode = cfg.mode;
+      if (cfg.theme) selectedArenaTheme = cfg.theme;
+    }
     snakes = []; pellets = []; powerups = []; particles = [];
+    initArenaProps();
     updatePingHudVisibility();
+    updateModeHudVisibility();
     updatePingDisplay(global.Network.getPingMs());
     showScreen('gameScreen');
     running = true;
@@ -364,15 +479,54 @@
     requestAnimationFrame((t) => loop(t, myLoopId));
   }
 
+  function initArenaProps() {
+    boostPads = [];
+    portals = [];
+    hazards = [];
+    vortex = null;
+    vortexCooldown = 16;
+    goldenCoreTimer = 15;
+    crownPickup = null;
+    crownHolderId = null;
+
+    const r = baseArenaRadius;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      boostPads.push({ x: Math.cos(a) * r * 0.42, z: Math.sin(a) * r * 0.42 });
+    }
+    portals = [
+      { x: r * 0.54, z: 0 },
+      { x: -r * 0.54, z: 0 }
+    ];
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.8;
+      hazards.push({ x: Math.cos(a) * r * 0.62, z: Math.sin(a) * r * 0.62 });
+    }
+    if (selectedMode === 'crown') {
+      crownPickup = { x: 0, z: 0 };
+    }
+  }
+
   function initWorld(includePeers) {
+    baseArenaRadius = selectedArenaSize;
+    currentArenaRadius = selectedArenaSize;
     snakes = []; pellets = []; powerups = []; particles = [];
+    blitzRespawnQueue = [];
+    spectateIdx = 0;
+    matchTimer = selectedMode === 'blitz' ? 180 : 0;
+    initArenaProps();
+
     const playerName = getPlayerName();
     savePref('player_name', playerName);
     savePref('skin', selectedSkin);
 
+    let teamCounter = 0;
+    const nextTeam = () => selectedMode === 'teams' ? ((teamCounter++ % 2 === 0) ? 'cyan' : 'pink') : null;
+
     const pPos = findSafeSpawn();
     snakes.push(new Snake({
       id: playerId, name: playerName, skinId: selectedSkin,
+      eyeStyle: selectedEye, trailStyle: selectedTrail, team: nextTeam(),
       isBot: false, x: pPos.x, z: pPos.z, score: 120, spawnShield: 3.0
     }));
 
@@ -381,14 +535,34 @@
         const pos = findSafeSpawn();
         snakes.push(new Snake({
           id: p.id, name: p.name, skinId: p.skin || 'neon',
+          eyeStyle: p.eye || 'normal', trailStyle: p.trail || 'spark', team: nextTeam(),
           isBot: false, isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
         }));
       });
     }
 
-    for (let i = 0; i < botCount; i++) snakes.push(spawnBot(i));
+    for (let i = 0; i < botCount; i++) {
+      const b = spawnBot(i);
+      b.team = nextTeam();
+      snakes.push(b);
+    }
+
+    if (selectedMode === 'juggernaut' && snakes.length > 0) {
+      const bossIdx = Math.floor(Math.random() * snakes.length);
+      snakes[bossIdx].score = 1400;
+      snakes[bossIdx].updateRadius();
+    }
+
     for (let i = 0; i < getPelletTarget(); i++) spawnPellet();
-    for (let i = 0; i < POWERUP_TARGET_COUNT; i++) spawnPowerup();
+    if (selectedMode !== 'hardcore') {
+      for (let i = 0; i < POWERUP_TARGET_COUNT; i++) spawnPowerup();
+    }
+    updateModeHudVisibility();
+  }
+
+  function updateModeHudVisibility() {
+    document.getElementById('hudTimerStat')?.classList.toggle('hidden', selectedMode !== 'blitz');
+    document.getElementById('hudTeamBar')?.classList.toggle('hidden', selectedMode !== 'teams');
   }
 
   function getPlayerName() {
@@ -400,7 +574,7 @@
   function updateBotAI(bot, dt) {
     bot.aiTimer -= dt;
     const head = bot.segments[0];
-    if (Math.hypot(head.x, head.z) > ARENA_RADIUS - 190) {
+    if (Math.hypot(head.x, head.z) > currentArenaRadius - 190) {
       bot.targetAngle = Math.atan2(-head.z, -head.x);
       bot.boosting = false;
       return;
@@ -472,10 +646,13 @@
         if (s.buffSpeed > 0) s.buffSpeed = Math.max(0, s.buffSpeed - dt);
         if (s.buffDouble > 0) s.buffDouble = Math.max(0, s.buffDouble - dt);
         if (s.buffMagnet > 0) s.buffMagnet = Math.max(0, s.buffMagnet - dt);
+        if (s.buffGhost > 0) s.buffGhost = Math.max(0, s.buffGhost - dt);
+        if (s.buffFrozen > 0) s.buffFrozen = Math.max(0, s.buffFrozen - dt);
+        if (s.signalTimer > 0) s.signalTimer = Math.max(0, s.signalTimer - dt);
 
         if (s.id === playerId) {
           if (global.Controls.inputState.hasAngle) s.targetAngle = global.Controls.inputState.angle;
-          s.boosting = global.Controls.inputState.boosting && s.score > 130;
+          s.boosting = selectedMode !== 'hardcore' && global.Controls.inputState.boosting && s.score > 130;
           if (s.boosting || s.buffSpeed > 0) global.SoundFX.startBoost();
           else global.SoundFX.stopBoost();
         }
@@ -483,11 +660,12 @@
         let diff = s.targetAngle - s.angle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        const maxTurn = Math.max(3.2, 5.4 - s.radius * 0.065) * dt;
+        const maxTurn = Math.max(selectedMode === 'hardcore' ? 4.0 : 3.2, 5.4 - s.radius * 0.065) * dt;
         s.angle = Math.abs(diff) <= maxTurn ? s.targetAngle : s.angle + Math.sign(diff) * maxTurn;
 
-        const canBoost = s.boosting && s.score > 130;
-        const speed = s.buffSpeed > 0 ? HYPER_SPEED : (canBoost ? BOOST_SPEED : BASE_SPEED);
+        const canBoost = selectedMode !== 'hardcore' && s.boosting && s.score > 130;
+        let speed = s.buffSpeed > 0 ? HYPER_SPEED : (canBoost ? BOOST_SPEED : BASE_SPEED);
+        if (s.buffFrozen > 0) speed *= 0.6;
         const head = s.segments[0];
         head.x += Math.cos(s.angle) * speed * dt;
         head.z += Math.sin(s.angle) * speed * dt;
@@ -545,6 +723,62 @@
       return;
     }
 
+    if (selectedMode === 'royale') {
+      currentArenaRadius = Math.max(420, currentArenaRadius - 14 * dt);
+    }
+    if (selectedMode === 'blitz') {
+      matchTimer = Math.max(0, matchTimer - dt);
+      for (let q = blitzRespawnQueue.length - 1; q >= 0; q--) {
+        blitzRespawnQueue[q].t -= dt;
+        if (blitzRespawnQueue[q].t <= 0) {
+          const item = blitzRespawnQueue.splice(q, 1)[0];
+          const pos = findSafeSpawn();
+          const fresh = new Snake({
+            id: item.id, name: item.name, skinId: item.skinId,
+            eyeStyle: item.eyeStyle, trailStyle: item.trailStyle, team: item.team,
+            isBot: item.isBot, isRemote: item.isRemote, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
+          });
+          fresh.kills = item.kills || 0;
+          const idx = snakes.findIndex(x => x.id === item.id);
+          if (idx >= 0) snakes[idx] = fresh;
+          else snakes.push(fresh);
+          if (item.id === playerId) document.getElementById('gameOverModal')?.classList.add('hidden');
+        }
+      }
+      if (matchTimer <= 0) {
+        endTimedOrRoyaleMatch('timeUp');
+        return;
+      }
+    }
+
+    goldenCoreTimer -= dt;
+    if (goldenCoreTimer <= 0) {
+      goldenCoreTimer = 24;
+      spawnPellet((Math.random() - 0.5) * 140, (Math.random() - 0.5) * 140, 50, [1.0, 0.85, 0.12]);
+    }
+
+    if (vortex) {
+      vortex.life -= dt;
+      for (let pIdx = 0; pIdx < pellets.length; pIdx++) {
+        const p = pellets[pIdx];
+        const dx = vortex.x - p.x, dz = vortex.z - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 350 && d > 8) {
+          p.x += (dx / d) * 165 * dt;
+          p.z += (dz / d) * 165 * dt;
+        }
+      }
+      if (vortex.life <= 0) vortex = null;
+    } else {
+      vortexCooldown -= dt;
+      if (vortexCooldown <= 0) {
+        vortexCooldown = 36;
+        const a = Math.random() * Math.PI * 2;
+        const dist = Math.random() * currentArenaRadius * 0.55;
+        vortex = { x: Math.cos(a) * dist, z: Math.sin(a) * dist, life: 8.0 };
+      }
+    }
+
     for (let i = 0; i < snakes.length; i++) {
       const s = snakes[i];
       if (!s.alive) continue;
@@ -553,10 +787,20 @@
       if (s.buffSpeed > 0) s.buffSpeed = Math.max(0, s.buffSpeed - dt);
       if (s.buffDouble > 0) s.buffDouble = Math.max(0, s.buffDouble - dt);
       if (s.buffMagnet > 0) s.buffMagnet = Math.max(0, s.buffMagnet - dt);
+      if (s.buffGhost > 0) s.buffGhost = Math.max(0, s.buffGhost - dt);
+      if (s.buffFrozen > 0) s.buffFrozen = Math.max(0, s.buffFrozen - dt);
+      if (s.warpCooldown > 0) s.warpCooldown = Math.max(0, s.warpCooldown - dt);
+      if (s.hazardCooldown > 0) s.hazardCooldown = Math.max(0, s.hazardCooldown - dt);
+      if (s.streakTimer > 0) { s.streakTimer -= dt; if (s.streakTimer <= 0) s.streakCount = 0; }
+      if (s.signalTimer > 0) s.signalTimer = Math.max(0, s.signalTimer - dt);
+
+      if (selectedMode === 'crown' && crownHolderId === s.id) {
+        s.score += 18 * dt;
+      }
 
       if (s.id === playerId) {
         if (global.Controls.inputState.hasAngle) s.targetAngle = global.Controls.inputState.angle;
-        s.boosting = global.Controls.inputState.boosting && s.score > 130;
+        s.boosting = selectedMode !== 'hardcore' && global.Controls.inputState.boosting && s.score > 130;
       } else if (s.isBot) {
         updateBotAI(s, dt);
       }
@@ -564,16 +808,17 @@
       let diff = s.targetAngle - s.angle;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      const maxTurn = Math.max(3.2, 5.4 - s.radius * 0.065) * dt;
+      const maxTurn = Math.max(selectedMode === 'hardcore' ? 4.0 : 3.2, 5.4 - s.radius * 0.065) * dt;
       s.angle = Math.abs(diff) <= maxTurn ? s.targetAngle : s.angle + Math.sign(diff) * maxTurn;
 
-      const canBoost = s.boosting && s.score > 130;
+      const canBoost = selectedMode !== 'hardcore' && s.boosting && s.score > 130;
       if (s.id === playerId) {
         if (canBoost || s.buffSpeed > 0) global.SoundFX.startBoost();
         else global.SoundFX.stopBoost();
       }
 
-      const speed = s.buffSpeed > 0 ? HYPER_SPEED : (canBoost ? BOOST_SPEED : BASE_SPEED);
+      let speed = s.buffSpeed > 0 ? HYPER_SPEED : (canBoost ? BOOST_SPEED : BASE_SPEED);
+      if (s.buffFrozen > 0) speed *= 0.6;
       const head = s.segments[0];
       head.x += Math.cos(s.angle) * speed * dt;
       head.z += Math.sin(s.angle) * speed * dt;
@@ -584,8 +829,10 @@
         if (s.boostDropAccum > 0.22) {
           s.boostDropAccum = 0;
           const tail = s.segments[s.segments.length - 1];
-          spawnPellet(tail.x, tail.z, 8, s.getSegmentColor(0, 0));
-          spawnParticles(tail.x, 8, tail.z, s.getSegmentColor(0, 0), 2);
+          const trObj = TRAIL_STYLES.find(t => t.id === s.trailStyle);
+          const trCol = (trObj && trObj.color) ? trObj.color : s.getSegmentColor(0, 0);
+          spawnPellet(tail.x, tail.z, 8, trCol);
+          spawnParticles(tail.x, 8, tail.z, trCol, 2);
         }
       }
 
@@ -634,15 +881,69 @@
           if (pw.type === 'speed') s.buffSpeed = 8.0;
           else if (pw.type === 'double') s.buffDouble = 10.0;
           else if (pw.type === 'magnet') s.buffMagnet = 8.0;
-          if (s.id === playerId) global.SoundFX.playPowerup();
+          else if (pw.type === 'ghost') s.buffGhost = 4.5;
+          else if (pw.type === 'frost') {
+            for (const other of snakes) {
+              if (other.alive && other.id !== s.id && Math.hypot(other.segments[0].x - head.x, other.segments[0].z - head.z) < 340) {
+                other.buffFrozen = 3.5;
+              }
+            }
+          }
+          if (s.id === playerId) { global.SoundFX.playPowerup(); if (navigator.vibrate) navigator.vibrate(15); }
           spawnParticles(pw.x, 16, pw.z, [1, 0.85, 0.2], 12);
           powerups.splice(pwIdx, 1);
+        }
+      }
+
+      // Boost Pads
+      for (const bp of boostPads) {
+        if (Math.hypot(head.x - bp.x, head.z - bp.z) < 36) {
+          s.buffSpeed = Math.max(s.buffSpeed, 2.2);
+        }
+      }
+
+      // Warp Portals
+      if (s.warpCooldown <= 0 && portals.length === 2) {
+        for (let pIdx = 0; pIdx < 2; pIdx++) {
+          const p = portals[pIdx];
+          if (Math.hypot(head.x - p.x, head.z - p.z) < 34) {
+            const dest = portals[1 - pIdx];
+            const dx = dest.x - head.x, dz = dest.z - head.z;
+            for (const seg of s.segments) { seg.x += dx; seg.z += dz; }
+            s.warpCooldown = 2.5;
+            s.spawnShield = Math.max(s.spawnShield, 1.0);
+            spawnParticles(dest.x, 15, dest.z, [0.2, 0.85, 1.0], 14);
+            break;
+          }
+        }
+      }
+
+      // Hazard Orbs
+      if (s.hazardCooldown <= 0 && s.spawnShield <= 0) {
+        for (const hz of hazards) {
+          if (Math.hypot(head.x - hz.x, head.z - hz.z) < s.radius + 17) {
+            s.hazardCooldown = 2.5;
+            const lost = Math.max(20, Math.floor(s.score * 0.15));
+            s.score = Math.max(100, s.score - lost);
+            spawnParticles(head.x, 15, head.z, [1.0, 0.15, 0.25], 12);
+            if (s.id === playerId && engine) engine.triggerShake(5);
+            break;
+          }
+        }
+      }
+
+      // Crown Pickup
+      if (selectedMode === 'crown' && crownPickup) {
+        if (Math.hypot(head.x - crownPickup.x, head.z - crownPickup.z) < s.radius + 22) {
+          crownHolderId = s.id;
+          crownPickup = null;
+          if (s.id === playerId) global.SoundFX.playPowerup();
         }
       }
     }
 
     while (pellets.length < getPelletTarget()) spawnPellet();
-    while (powerups.length < POWERUP_TARGET_COUNT) spawnPowerup();
+    if (selectedMode !== 'hardcore') while (powerups.length < POWERUP_TARGET_COUNT) spawnPowerup();
 
     // Soft Body Repulsion: gently push overlapping body/tail segments apart so trapped tails slide inward
     for (let i = 0; i < snakes.length; i++) {
@@ -700,10 +1001,10 @@
       const head = s.segments[0];
       const distFromCenter = Math.hypot(head.x, head.z);
 
-      if (distFromCenter > ARENA_RADIUS - s.radius * 0.4) {
+      if (distFromCenter > currentArenaRadius - s.radius * 0.4) {
         if (s.spawnShield > 0) {
           // Gentle boundary bounce during 3s spawn shield
-          const safeR = ARENA_RADIUS - s.radius * 1.5;
+          const safeR = currentArenaRadius - s.radius * 1.5;
           head.x = (head.x / distFromCenter) * safeR;
           head.z = (head.z / distFromCenter) * safeR;
           s.targetAngle = Math.atan2(-head.z, -head.x);
@@ -719,7 +1020,8 @@
       for (let j = 0; j < snakes.length; j++) {
         if (i === j) continue;
         const other = snakes[j];
-        if (!other.alive || other.spawnShield > 0) continue;
+        if (!other.alive || other.spawnShield > 0 || s.buffGhost > 0 || other.buffGhost > 0) continue;
+        if (selectedMode === 'teams' && s.team && other.team && s.team === other.team) continue;
 
         const oLen = other.segments.length;
         let hitBody = false;
@@ -762,14 +1064,32 @@
     }
 
     for (let i = 0; i < snakes.length; i++) {
-      if (!snakes[i].alive && snakes[i].isBot) snakes[i] = spawnBot(i);
+      if (!snakes[i].alive && snakes[i].isBot && selectedMode !== 'royale' && selectedMode !== 'blitz') {
+        const b = spawnBot(i);
+        b.team = snakes[i].team || null;
+        snakes[i] = b;
+      }
     }
 
     let top = null;
+    let aliveCount = 0;
     for (const s of snakes) {
-      if (s.alive && (!top || s.score > top.score)) top = s;
+      if (s.alive) {
+        aliveCount++;
+        if (!top || s.score > top.score) top = s;
+      }
     }
-    leaderId = top ? top.id : null;
+    leaderId = selectedMode === 'crown' && crownHolderId ? crownHolderId : (top ? top.id : null);
+    if (selectedMode === 'royale' && snakes.length > 1 && aliveCount <= 1) {
+      const winner = snakes.find(s => s.alive);
+      if (winner && winner.id === playerId) {
+        achievements.royale = true;
+        savePref('ach_royale', '1');
+        updateLobbySummaries();
+      }
+      endTimedOrRoyaleMatch('royaleWin');
+      return;
+    }
     updateParticles(dt);
 
     if (role === 'host') {
@@ -779,6 +1099,30 @@
         broadcastWorldState();
       }
     }
+  }
+
+  function buildStandings() {
+    return [...snakes].sort((a, b) => (b.score - a.score) || (b.kills - a.kills)).map((s, idx) => ({
+      rank: idx + 1,
+      id: s.id,
+      name: s.name,
+      score: Math.floor(s.score),
+      kills: s.kills || 0,
+      len: s.segments.length,
+      team: s.team || null
+    }));
+  }
+
+  function endTimedOrRoyaleMatch(titleKey) {
+    paused = true;
+    const standings = buildStandings();
+    const me = snakes.find(s => s.id === playerId);
+    const finalScore = me ? Math.floor(me.score) : 0;
+    if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
+    if (global.Network.getRole() === 'host') {
+      global.Network.broadcastMatchEnd({ titleKey, standings });
+    }
+    showGameOver(finalScore, null, false, titleKey, standings);
   }
 
   function killSnake(victim, killer, hitWall) {
@@ -791,11 +1135,41 @@
       spawnPellet(seg.x + (Math.random() - 0.5) * 14, seg.z + (Math.random() - 0.5) * 14, 32, victim.getSegmentColor(i, 0));
     }
 
+    if (selectedMode === 'crown' && crownHolderId === victim.id) {
+      crownHolderId = null;
+      crownPickup = { x: head.x, z: head.z };
+    }
+
     if (killer) {
       killer.kills += 1;
-      killer.score += killer.buffDouble > 0 ? 100 : 50;
-      if (killer.id === playerId) global.SoundFX.playKill();
-      addKillFeed(killer.name, victim.name);
+      const juggBonus = (selectedMode === 'juggernaut' && victim.score >= 1200) ? 400 : 0;
+      killer.score += (killer.buffDouble > 0 ? 100 : 50) + juggBonus;
+      killer.streakCount = (killer.streakCount || 0) + 1;
+      killer.streakTimer = 12.0;
+
+      if (killer.id === playerId) {
+        global.SoundFX.playKill();
+        if (engine) engine.triggerShake(7);
+        if (navigator.vibrate) navigator.vibrate(25);
+        if (killer.kills >= 10 && !achievements.kills10) {
+          achievements.kills10 = true; savePref('ach_k10', '1'); updateLobbySummaries();
+        }
+        if (killer.streakCount >= 2) {
+          addKillFeed(killer.name, `${victim.name} (${killer.streakCount}x)`);
+        } else {
+          addKillFeed(killer.name, victim.name);
+        }
+      } else {
+        addKillFeed(killer.name, victim.name);
+      }
+    }
+
+    if (selectedMode === 'blitz') {
+      blitzRespawnQueue.push({
+        id: victim.id, name: victim.name, skinId: victim.skinId,
+        eyeStyle: victim.eyeStyle, trailStyle: victim.trailStyle, team: victim.team,
+        isBot: victim.isBot, isRemote: victim.isRemote, kills: victim.kills, t: 1.5
+      });
     }
 
     if (global.Network.getRole() === 'host') {
@@ -810,9 +1184,16 @@
     }
     if (victim.id === playerId) {
       global.SoundFX.playDeath();
+      if (engine) engine.triggerShake(9);
+      if (navigator.vibrate) navigator.vibrate([40, 30, 40]);
       const finalScore = Math.floor(victim.score);
       if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
-      showGameOver(finalScore, killer ? killer.name : null, hitWall);
+      if (finalScore >= 3000 && !achievements.score3k) {
+        achievements.score3k = true; savePref('ach_3k', '1'); updateLobbySummaries();
+      }
+      if (selectedMode !== 'blitz') {
+        showGameOver(finalScore, killer ? killer.name : null, hitWall);
+      }
     }
   }
 
@@ -844,14 +1225,22 @@
   function broadcastWorldState(forcePellets) {
     netSyncTick++;
     const compactSnakes = snakes.filter(s => s.alive).map(s => ({
-      id: s.id, name: s.name, skinId: s.skinId, score: Math.floor(s.score),
-      kills: s.kills, angle: Number(s.angle.toFixed(2)), radius: Number(s.radius.toFixed(1)),
+      id: s.id, name: s.name, skinId: s.skinId, eye: s.eyeStyle, team: s.team,
+      score: Math.floor(s.score), kills: s.kills,
+      angle: Number(s.angle.toFixed(2)), radius: Number(s.radius.toFixed(1)),
       boosting: s.boosting, buffSpeed: Number(s.buffSpeed.toFixed(1)),
       buffDouble: Number(s.buffDouble.toFixed(1)), buffMagnet: Number(s.buffMagnet.toFixed(1)),
-      sh: Number(s.spawnShield.toFixed(1)), len: s.segments.length,
-      segs: sampleSegments(s.segments)
+      buffGhost: Number(s.buffGhost.toFixed(1)), buffFrozen: Number(s.buffFrozen.toFixed(1)),
+      sh: Number(s.spawnShield.toFixed(1)), sig: s.signalTimer > 0 ? s.signalText : '',
+      len: s.segments.length, segs: sampleSegments(s.segments)
     }));
-    const payload = { snakes: compactSnakes, leaderId };
+    const payload = {
+      snakes: compactSnakes, leaderId,
+      ar: Math.round(currentArenaRadius),
+      mt: Math.round(matchTimer),
+      vx: vortex ? [Math.round(vortex.x), Math.round(vortex.z)] : null,
+      cp: crownPickup ? [Math.round(crownPickup.x), Math.round(crownPickup.z)] : null
+    };
     if (forcePellets || netSyncTick % 4 === 1) {
       const megaPellets = pellets.filter(p => p.value >= 20);
       const normalPellets = pellets.filter(p => p.value < 20);
@@ -899,6 +1288,11 @@
         existing.buffSpeed = rs.buffSpeed || 0;
         existing.buffDouble = rs.buffDouble || 0;
         existing.buffMagnet = rs.buffMagnet || 0;
+        existing.buffGhost = rs.buffGhost || 0;
+        existing.buffFrozen = rs.buffFrozen || 0;
+        existing.eyeStyle = rs.eye || 'normal';
+        existing.team = rs.team || null;
+        if (rs.sig) { existing.signalText = rs.sig; existing.signalTimer = 1.2; }
         existing.spawnShield = rs.sh || 0;
         existing.radius = rs.radius || 14;
         existing.desiredLen = rsLen;
@@ -920,9 +1314,12 @@
 
       const s = new Snake({
         id: rs.id, name: rs.name, skinId: rs.skinId,
+        eyeStyle: rs.eye || 'normal', team: rs.team || null,
         x: rs.segs[0][0], z: rs.segs[0][1], score: rs.score, angle: rs.angle,
         spawnShield: rs.sh || 0
       });
+      s.buffGhost = rs.buffGhost || 0;
+      s.buffFrozen = rs.buffFrozen || 0;
       s.kills = rs.kills || 0;
       s.boosting = !!rs.boosting;
       s.buffSpeed = rs.buffSpeed || 0;
@@ -950,6 +1347,10 @@
       powerups = msg.powerups.map(pw => ({ x: pw[0], z: pw[1], type: pw[2] }));
     }
     leaderId = msg.leaderId;
+    if (msg.ar) currentArenaRadius = msg.ar;
+    if (msg.mt !== undefined) matchTimer = msg.mt;
+    vortex = msg.vx ? { x: msg.vx[0], z: msg.vx[1], life: 1 } : null;
+    crownPickup = msg.cp ? { x: msg.cp[0], z: msg.cp[1] } : null;
 
     const nowPlayer = snakes.find(s => s.id === playerId);
     if (wasAlive && !nowPlayer && running) {
@@ -970,20 +1371,30 @@
 
     if (!paused) stepSimulation(dt);
 
+    let wallWarning = 0;
     const player = snakes.find(s => s.id === playerId && s.alive);
     if (player) {
       const head = player.segments[0];
       const zoom = 0.85 + Math.min(1.15, (player.radius - 11.5) * 0.065);
       engine.updateCamera(head.x, head.z, zoom, dt);
+      const distWall = currentArenaRadius - Math.hypot(head.x, head.z);
+      if (distWall < 140) wallWarning = Math.max(0, Math.min(1, (140 - distWall) / 140));
     } else {
-      const spectate = snakes.find(s => s.alive);
-      if (spectate) {
+      const aliveList = snakes.filter(s => s.alive);
+      if (aliveList.length > 0) {
+        const spectate = aliveList[spectateIdx % aliveList.length];
         const h = spectate.segments[0];
         engine.updateCamera(h.x, h.z, 1.15, dt);
       }
     }
 
-    engine.render({ arenaRadius: ARENA_RADIUS, snakes, pellets, powerups, particles, playerId, leaderId }, dt);
+    engine.render({
+      arenaRadius: currentArenaRadius,
+      themeIdx: THEME_INDEX[selectedArenaTheme] || 0,
+      snakes, pellets, powerups, particles,
+      boostPads, portals, vortex, hazards, crownPickup,
+      playerId, leaderId, wallWarning
+    }, dt);
 
     uiUpdateTimer += dt;
     if (uiUpdateTimer >= 0.12) {
@@ -1006,10 +1417,10 @@
       const dt = Math.min(0.05, Math.max(0.001, (now - previewLastTime) / 1000));
       previewLastTime = now;
       const skin = SKINS.find(s => s.id === selectedSkin) || SKINS[0];
-      if (previewEngine) previewEngine.renderPreview(skin.fn, dt);
+      if (previewEngine) previewEngine.renderPreview(skin.fn, dt, selectedEye);
       const skinsModalOpen = !document.getElementById('skinsModal')?.classList.contains('hidden');
       if (skinsModalOpen && modalPreviewEngine) {
-        modalPreviewEngine.renderPreview(skin.fn, dt);
+        modalPreviewEngine.renderPreview(skin.fn, dt, selectedEye);
       }
     }
     requestAnimationFrame(previewLoop);
@@ -1040,7 +1451,31 @@
       if (player.buffMagnet > 0) {
         chips.push(`<span class="buff-chip buff-magnet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/></svg>${Math.ceil(player.buffMagnet)}s</span>`);
       }
+      if (player.buffGhost > 0) {
+        chips.push(`<span class="buff-chip buff-shield">${global.I18N.t('powerGhost')} ${Math.ceil(player.buffGhost)}s</span>`);
+      }
+      if (player.buffFrozen > 0) {
+        chips.push(`<span class="buff-chip buff-speed">${global.I18N.t('powerFrost')} ${Math.ceil(player.buffFrozen)}s</span>`);
+      }
       buffBar.innerHTML = chips.join('');
+    }
+
+    if (selectedMode === 'blitz') {
+      const tEl = document.getElementById('hudTimerVal');
+      const sec = Math.max(0, Math.ceil(matchTimer));
+      if (tEl) tEl.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    }
+    if (selectedMode === 'teams') {
+      let cSum = 0, pSum = 0;
+      for (const s of snakes) {
+        if (!s.alive) continue;
+        if (s.team === 'cyan') cSum += Math.floor(s.score);
+        else if (s.team === 'pink') pSum += Math.floor(s.score);
+      }
+      const cEl = document.getElementById('teamCyanVal');
+      const pEl = document.getElementById('teamPinkVal');
+      if (cEl) cEl.textContent = cSum;
+      if (pEl) pEl.textContent = pSum;
     }
   }
 
@@ -1071,7 +1506,7 @@
       if (!s.alive) continue;
       const head = s.segments[0];
       ctx.beginPath();
-      ctx.arc(cx + (head.x / ARENA_RADIUS) * r, cy + (head.z / ARENA_RADIUS) * r,
+      ctx.arc(cx + (head.x / Math.max(1, currentArenaRadius)) * r, cy + (head.z / Math.max(1, currentArenaRadius)) * r,
         s.id === playerId ? 3.8 : (s.id === leaderId ? 3.2 : 2.0), 0, Math.PI * 2);
       ctx.fillStyle = s.id === playerId ? '#00e5ff' : (s.id === leaderId ? '#ffd54f' : '#ff4081');
       ctx.fill();
@@ -1088,13 +1523,49 @@
     setTimeout(() => item.remove(), 2800);
   }
 
-  function showGameOver(score, killerName, hitWall) {
+  function showGameOver(score, killerName, hitWall, customTitleKey, customStandings) {
     const modal = document.getElementById('gameOverModal');
     if (!modal) return;
+    const titleEl = document.getElementById('goTitle');
+    if (titleEl) {
+      titleEl.textContent = global.I18N.t(customTitleKey || 'gameOver');
+      titleEl.style.color = customTitleKey === 'royaleWin' ? '#00e676' : 'var(--accent-2)';
+    }
+    const me = snakes.find(s => s.id === playerId);
     document.getElementById('goFinalScore').textContent = score;
+    document.getElementById('goMatchKills').textContent = me ? (me.kills || 0) : 0;
     document.getElementById('goBestScore').textContent = Math.max(score, bestScore);
     const reasonEl = document.getElementById('goReason');
     reasonEl.textContent = hitWall ? global.I18N.t('hitWall') : (killerName ? `${global.I18N.t('killedBy')}: ${killerName}` : '');
+
+    const list = customStandings || buildStandings();
+    const mvpRow = document.getElementById('goMvpRow');
+    if (mvpRow && list.length > 0) {
+      const topHunter = [...list].sort((a, b) => b.kills - a.kills)[0];
+      const topLongest = [...list].sort((a, b) => b.len - a.len)[0];
+      const chips = [];
+      if (topHunter && topHunter.kills > 0) chips.push(`<span class="mvp-chip">${global.I18N.t('mvpHunter')}: ${escapeHtml(topHunter.name)} (${topHunter.kills})</span>`);
+      if (topLongest) chips.push(`<span class="mvp-chip">${global.I18N.t('mvpLongest')}: ${escapeHtml(topLongest.name)} (${topLongest.len})</span>`);
+      mvpRow.innerHTML = chips.join('');
+    }
+
+    const stEl = document.getElementById('goStandingsList');
+    if (stEl) {
+      stEl.innerHTML = list.slice(0, 12).map(row => `
+        <div class="go-standing-row ${row.id === playerId ? 'go-standing-me' : ''}">
+          <span>#${row.rank}</span>
+          <span>${escapeHtml(row.name)}</span>
+          <span style="color: var(--accent);">${row.score}</span>
+          <span style="color: #00e676;">${row.kills}K</span>
+        </div>
+      `).join('');
+    }
+
+    const specBtn = document.getElementById('spectateNextBtn');
+    if (specBtn) {
+      const hasAlive = snakes.some(s => s.alive);
+      specBtn.classList.toggle('hidden', !hasAlive || !!customTitleKey);
+    }
     modal.classList.remove('hidden');
   }
 
@@ -1132,6 +1603,71 @@
         btn.classList.add('selected');
         updateLobbySummaries();
       });
+    });
+
+    const eyeGrid = document.getElementById('eyeGrid');
+    if (eyeGrid) {
+      eyeGrid.innerHTML = EYE_STYLES.map(ey => `
+        <button class="skin-card ${ey.id === selectedEye ? 'selected' : ''}" data-eye="${ey.id}" type="button">
+          <span class="skin-swatch" style="background: ${ey.preview};"></span>
+          <span class="skin-name">${global.I18N.t(ey.nameKey)}</span>
+        </button>
+      `).join('');
+      eyeGrid.querySelectorAll('.skin-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          global.SoundFX.playClick();
+          selectedEye = btn.getAttribute('data-eye');
+          savePref('eye_style', selectedEye);
+          eyeGrid.querySelectorAll('.skin-card').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+        });
+      });
+    }
+
+    const trailGrid = document.getElementById('trailGrid');
+    if (trailGrid) {
+      trailGrid.innerHTML = TRAIL_STYLES.map(tr => `
+        <button class="skin-card ${tr.id === selectedTrail ? 'selected' : ''}" data-trail="${tr.id}" type="button">
+          <span class="skin-swatch" style="background: ${tr.preview};"></span>
+          <span class="skin-name">${global.I18N.t(tr.nameKey)}</span>
+        </button>
+      `).join('');
+      trailGrid.querySelectorAll('.skin-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          global.SoundFX.playClick();
+          selectedTrail = btn.getAttribute('data-trail');
+          savePref('trail_style', selectedTrail);
+          trailGrid.querySelectorAll('.skin-card').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+        });
+      });
+    }
+
+    const modesGrid = document.getElementById('modesGrid');
+    if (modesGrid) {
+      modesGrid.innerHTML = GAME_MODES.map(m => `
+        <button class="mode-card ${m.id === selectedMode ? 'active' : ''}" data-mode="${m.id}" type="button">
+          <strong>${global.I18N.t(m.nameKey)}</strong>
+          <small>${global.I18N.t(m.descKey)}</small>
+        </button>
+      `).join('');
+      modesGrid.querySelectorAll('.mode-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          global.SoundFX.playClick();
+          selectedMode = btn.getAttribute('data-mode');
+          savePref('game_mode', selectedMode);
+          modesGrid.querySelectorAll('.mode-card').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          updateLobbySummaries();
+        });
+      });
+    }
+
+    document.querySelectorAll('.arena-size-btn').forEach(b => {
+      b.classList.toggle('active', parseInt(b.getAttribute('data-size'), 10) === selectedArenaSize);
+    });
+    document.querySelectorAll('.arena-theme-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-theme') === selectedArenaTheme);
     });
 
     updateLobbySummaries();
@@ -1217,6 +1753,71 @@
     audioBtn?.addEventListener('click', () => { global.SoundFX.toggle(); syncAudioLabel(); });
 
     // Lobby Modals (Skins, Bots, Graphics)
+    document.querySelectorAll('.cust-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        global.SoundFX.playClick();
+        const tab = btn.getAttribute('data-cust-tab');
+        document.querySelectorAll('.cust-tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.getElementById('skinGrid')?.classList.toggle('hidden', tab !== 'skins');
+        document.getElementById('eyeGrid')?.classList.toggle('hidden', tab !== 'eyes');
+        document.getElementById('trailGrid')?.classList.toggle('hidden', tab !== 'trails');
+      });
+    });
+
+    document.getElementById('openModesModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('modesModal')?.classList.remove('hidden');
+    });
+    document.getElementById('closeModesModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('modesModal')?.classList.add('hidden');
+    });
+
+    document.getElementById('openArenaModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('arenaModal')?.classList.remove('hidden');
+    });
+    document.getElementById('closeArenaModalBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      document.getElementById('arenaModal')?.classList.add('hidden');
+    });
+
+    document.querySelectorAll('.arena-size-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        global.SoundFX.playClick();
+        selectedArenaSize = parseInt(btn.getAttribute('data-size'), 10) || 1650;
+        baseArenaRadius = selectedArenaSize;
+        currentArenaRadius = selectedArenaSize;
+        savePref('arena_size', selectedArenaSize);
+        document.querySelectorAll('.arena-size-btn').forEach(b => b.classList.toggle('active', b === btn));
+        updateLobbySummaries();
+      });
+    });
+
+    document.querySelectorAll('.arena-theme-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        global.SoundFX.playClick();
+        selectedArenaTheme = btn.getAttribute('data-theme') || 'cyber';
+        savePref('arena_theme', selectedArenaTheme);
+        document.querySelectorAll('.arena-theme-btn').forEach(b => b.classList.toggle('active', b === btn));
+        updateLobbySummaries();
+      });
+    });
+
+    document.querySelectorAll('#quickSignalsBar .sig-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sig = btn.getAttribute('data-sig');
+        const me = snakes.find(s => s.id === playerId && s.alive);
+        if (me) { me.signalText = sig; me.signalTimer = 2.0; }
+        if (global.Network.getRole() === 'client') global.Network.sendSignal(sig);
+      });
+    });
+
+    document.getElementById('spectateNextBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      spectateIdx++;
+    });
+
     document.getElementById('openSkinsModalBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
       document.getElementById('skinsModal')?.classList.remove('hidden');
@@ -1430,8 +2031,10 @@
       const playerName = getPlayerName();
       savePref('player_name', playerName);
       savePref('skin', selectedSkin);
+      const prevMe = snakes.find(s => s.id === playerId);
       const fresh = new Snake({
         id: playerId, name: playerName, skinId: selectedSkin,
+        eyeStyle: selectedEye, trailStyle: selectedTrail, team: prevMe ? prevMe.team : null,
         isBot: false, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
       });
       const idx = snakes.findIndex(s => s.id === playerId);
@@ -1444,7 +2047,7 @@
     document.getElementById('playAgainBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
       if (global.Network.getRole() === 'client') {
-        global.Network.sendRespawn(getPlayerName(), selectedSkin);
+        global.Network.sendRespawn(getPlayerName(), selectedSkin, selectedEye, selectedTrail);
         document.getElementById('gameOverModal').classList.add('hidden');
       } else if (global.Network.getRole() === 'host') {
         respawnHostSnake();
@@ -1499,7 +2102,7 @@
               isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
             }));
           }
-          global.Network.broadcastMatchStart({ arenaRadius: ARENA_RADIUS });
+          global.Network.broadcastMatchStart({ arenaRadius: currentArenaRadius, baseRadius: baseArenaRadius, mode: selectedMode, theme: selectedArenaTheme });
         }
       },
       onPeersChanged: (peers) => {
@@ -1546,15 +2149,28 @@
       onRemoteRespawn: (msg) => {
         const idx = snakes.findIndex(x => x.id === msg.id);
         const pos = findSafeSpawn();
+        const prev = idx >= 0 ? snakes[idx] : null;
         const fresh = new Snake({
           id: msg.id, name: msg.name || 'Player', skinId: msg.skin || 'neon',
+          eyeStyle: msg.eye || 'normal', trailStyle: msg.trail || 'spark', team: prev ? prev.team : null,
           isRemote: true, x: pos.x, z: pos.z, score: 120, spawnShield: 3.0
         });
         if (idx >= 0) snakes[idx] = fresh;
         else snakes.push(fresh);
       },
       onMatchStart: (msg) => {
-        if (!running || (msg && msg.config && msg.config.forceReset)) startClientMatch();
+        if (!running || (msg && msg.config && msg.config.forceReset)) startClientMatch(msg ? msg.config : null);
+      },
+      onMatchEnd: (msg) => {
+        paused = true;
+        const me = snakes.find(s => s.id === playerId);
+        const finalScore = me ? Math.floor(me.score) : 0;
+        if (finalScore > bestScore) { bestScore = finalScore; savePref('best_score', bestScore); updateLobbySummaries(); }
+        showGameOver(finalScore, null, false, msg.titleKey || 'timeUp', msg.standings || []);
+      },
+      onRemoteSignal: (msg) => {
+        const s = snakes.find(x => x.id === msg.id && x.alive);
+        if (s && msg.sig) { s.signalText = String(msg.sig).slice(0, 4); s.signalTimer = 2.0; }
       },
       onKillEvent: (msg) => {
         if (msg.killerName && msg.victimName) addKillFeed(msg.killerName, msg.victimName);
@@ -1599,7 +2215,7 @@
     if (joinScanInterval) { clearInterval(joinScanInterval); joinScanInterval = null; }
     status.textContent = global.I18N.t('connecting');
     try {
-      await global.Network.joinServer(ip, getPlayerName(), selectedSkin);
+      await global.Network.joinServer(ip, getPlayerName(), selectedSkin, selectedEye, selectedTrail);
       document.getElementById('joinScanPanel')?.classList.add('hidden');
       document.getElementById('clientLobbyPanel')?.classList.remove('hidden');
       status.textContent = global.I18N.t('connectedWait');

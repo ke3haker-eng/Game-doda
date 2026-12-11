@@ -116,6 +116,7 @@
         uniform float uRadius;
         uniform float uTime;
         uniform float uDark;
+        uniform float uTheme;
 
         float hexDist(vec2 p) {
           p = abs(p);
@@ -140,6 +141,21 @@
 
           vec3 baseDark = mix(vec3(0.045, 0.075, 0.14), vec3(0.02, 0.035, 0.07), radial);
           vec3 lineDark = vec3(0.0, 0.72, 0.92) * 0.24;
+          vec3 fillTint = vec3(0.0, 0.85, 1.0);
+
+          if (uTheme > 0.5 && uTheme < 1.5) {
+            baseDark = mix(vec3(0.11, 0.035, 0.025), vec3(0.05, 0.015, 0.01), radial);
+            lineDark = vec3(1.0, 0.36, 0.08) * 0.28;
+            fillTint = vec3(1.0, 0.38, 0.08);
+          } else if (uTheme >= 1.5 && uTheme < 2.5) {
+            baseDark = mix(vec3(0.05, 0.11, 0.18), vec3(0.02, 0.05, 0.10), radial);
+            lineDark = vec3(0.55, 0.92, 1.0) * 0.26;
+            fillTint = vec3(0.65, 0.95, 1.0);
+          } else if (uTheme >= 2.5) {
+            baseDark = mix(vec3(0.07, 0.03, 0.13), vec3(0.03, 0.015, 0.06), radial);
+            lineDark = vec3(0.85, 0.18, 0.95) * 0.26;
+            fillTint = vec3(0.92, 0.22, 1.0);
+          }
 
           vec3 baseLight = mix(vec3(0.70, 0.87, 0.92), vec3(0.55, 0.77, 0.84), radial);
           vec3 lineLight = vec3(0.92, 0.98, 1.0) * 0.32;
@@ -149,7 +165,7 @@
           vec3 col = baseCol + lineCol * hexEdge;
 
           float hexFill = smoothstep(0.48, 0.1, d) * 0.038;
-          col += mix(vec3(1.0), vec3(0.0, 0.85, 1.0), uDark) * hexFill;
+          col += mix(vec3(1.0), fillTint, uDark) * hexFill;
 
           float ringDist = abs(rawRadial - 1.0) * uRadius;
           float ring = 1.0 - smoothstep(4.0, 22.0, ringDist);
@@ -247,7 +263,8 @@
         uVP: gl.getUniformLocation(this.floorProg, 'uVP'),
         uRadius: gl.getUniformLocation(this.floorProg, 'uRadius'),
         uTime: gl.getUniformLocation(this.floorProg, 'uTime'),
-        uDark: gl.getUniformLocation(this.floorProg, 'uDark')
+        uDark: gl.getUniformLocation(this.floorProg, 'uDark'),
+        uTheme: gl.getUniformLocation(this.floorProg, 'uTheme')
       };
       this.meshLocs = {
         aPos: gl.getAttribLocation(this.meshProg, 'aPos'),
@@ -601,15 +618,28 @@
       this.resize();
     }
 
+    triggerShake(mag) {
+      this.shakeMag = Math.max(this.shakeMag || 0, mag || 6);
+      this.shakeTime = 0.28;
+    }
+
     updateCamera(targetX, targetZ, zoom, dt) {
       const lerp = 1 - Math.exp(-8 * dt);
       this.camTarget[0] += (targetX - this.camTarget[0]) * lerp;
       this.camTarget[2] += (targetZ - this.camTarget[2]) * lerp;
       this.camZoom += (zoom - this.camZoom) * (1 - Math.exp(-3 * dt));
 
-      this.camPos[0] = this.camTarget[0];
+      let sx = 0, sz = 0;
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        const s = (this.shakeMag || 6) * (this.shakeTime / 0.28);
+        sx = (Math.random() - 0.5) * 2 * s;
+        sz = (Math.random() - 0.5) * 2 * s;
+      }
+
+      this.camPos[0] = this.camTarget[0] + sx;
       this.camPos[1] = 430 * this.camZoom;
-      this.camPos[2] = this.camTarget[2] + 185 * this.camZoom;
+      this.camPos[2] = this.camTarget[2] + 185 * this.camZoom + sz;
 
       const aspect = this.width / Math.max(1, this.height);
       const fovDeg = aspect < 1.0 ? 58 : (aspect < 1.45 ? 52 : 48);
@@ -640,8 +670,48 @@
       gl.vertexAttribPointer(normLoc, 3, gl.FLOAT, false, 0, 0);
     }
 
+    drawEyes(gl, ml, headX, headZ, hr, ang, eyeStyle, yOffset) {
+      const cosA = Math.cos(ang), sinA = Math.sin(ang);
+      const eyeFwd = hr * 0.62, eyeSide = hr * 0.48, eyeY = hr * 1.38 + (yOffset || 0);
+      const eyeR = hr * 0.34, pupilR = eyeR * 0.56;
+      const st = eyeStyle || 'normal';
+
+      if (st === 'shades') {
+        for (let side = -1; side <= 1; side += 2) {
+          const ex = headX + cosA * (eyeFwd + 1.0) - sinA * eyeSide * side;
+          const ez = headZ + sinA * (eyeFwd + 1.0) + cosA * eyeSide * side;
+          gl.uniform3f(ml.uTrans, ex, eyeY, ez);
+          gl.uniform3f(ml.uScale, eyeR * 1.25, eyeR * 0.85, eyeR * 1.25);
+          gl.uniform3f(ml.uColor, 0.06, 0.07, 0.10);
+          gl.uniform3f(ml.uEmissive, 0.05, 0.12, 0.18);
+          gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+        return;
+      }
+
+      const sclCol = st === 'cyber' ? [0.15, 0.95, 1.0] : (st === 'laser' ? [1.0, 0.18, 0.25] : [0.98, 0.98, 1.0]);
+      const sclEm = st === 'cyber' ? [0.05, 0.55, 0.7] : (st === 'laser' ? [0.8, 0.1, 0.15] : [0.15, 0.15, 0.15]);
+      const pupCol = st === 'angry' ? [0.95, 0.15, 0.1] : (st === 'laser' ? [1.0, 0.85, 0.2] : [0.05, 0.06, 0.09]);
+
+      for (let side = -1; side <= 1; side += 2) {
+        const ex = headX + cosA * eyeFwd - sinA * eyeSide * side;
+        const ez = headZ + sinA * eyeFwd + cosA * eyeSide * side;
+        gl.uniform3f(ml.uTrans, ex, eyeY, ez);
+        gl.uniform3f(ml.uScale, eyeR, st === 'angry' ? eyeR * 0.82 : eyeR, eyeR);
+        gl.uniform3f(ml.uColor, sclCol[0], sclCol[1], sclCol[2]);
+        gl.uniform3f(ml.uEmissive, sclEm[0], sclEm[1], sclEm[2]);
+        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+
+        gl.uniform3f(ml.uTrans, ex + cosA * (eyeR * 0.45), eyeY + eyeR * 0.1, ez + sinA * (eyeR * 0.45));
+        gl.uniform3f(ml.uScale, pupilR, pupilR, pupilR);
+        gl.uniform3f(ml.uColor, pupCol[0], pupCol[1], pupCol[2]);
+        gl.uniform3f(ml.uEmissive, st === 'laser' ? 0.5 : 0.0, 0.0, 0.0);
+        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+
     // Live 3D Lobby Snake Showcase on Holographic Pedestal
-    renderPreview(skinFn, dt) {
+    renderPreview(skinFn, dt, eyeStyle) {
       const gl = this.gl;
       if (!gl) return;
       this.time += dt;
@@ -709,27 +779,10 @@
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
       }
 
-      // Preview Eyes on Head
       const h0 = pts[0];
       const h1 = pts[1];
       const ang = Math.atan2(h0.z - h1.z, h0.x - h1.x);
-      const cosA = Math.cos(ang), sinA = Math.sin(ang);
-      const hr = 12.1;
-      for (let side = -1; side <= 1; side += 2) {
-        const ex = h0.x + cosA * hr * 0.58 - sinA * hr * 0.48 * side;
-        const ez = h0.z + sinA * hr * 0.58 + cosA * hr * 0.48 * side;
-        gl.uniform3f(ml.uTrans, ex, hr * 1.35 + 4, ez);
-        gl.uniform3f(ml.uScale, 4.0, 4.0, 4.0);
-        gl.uniform3f(ml.uColor, 1, 1, 1);
-        gl.uniform3f(ml.uEmissive, 0.2, 0.2, 0.2);
-        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
-
-        gl.uniform3f(ml.uTrans, ex + cosA * 1.8, hr * 1.45 + 4, ez + sinA * 1.8);
-        gl.uniform3f(ml.uScale, 2.2, 2.2, 2.2);
-        gl.uniform3f(ml.uColor, 0.05, 0.06, 0.1);
-        gl.uniform3f(ml.uEmissive, 0, 0, 0);
-        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
-      }
+      this.drawEyes(gl, ml, h0.x, h0.z, 12.1, ang, eyeStyle, 4);
     }
 
     render(state, dt) {
@@ -755,6 +808,7 @@
       gl.uniform1f(fl.uRadius, state.arenaRadius);
       gl.uniform1f(fl.uTime, this.time);
       gl.uniform1f(fl.uDark, darkVal);
+      gl.uniform1f(fl.uTheme, state.themeIdx || 0.0);
       gl.drawArrays(gl.TRIANGLES, 0, this.floorMesh.count);
 
       const ml = this.meshLocs;
@@ -804,9 +858,13 @@
           if (Math.abs(pw.x - cx) > viewRange || Math.abs(pw.z - cz) > viewRange) continue;
           const bob = 18 + Math.sin(this.time * 3.8 + i) * 4.0;
           const col = pw.type === 'speed' ? [0.0, 0.95, 1.0]
-            : (pw.type === 'double' ? [1.0, 0.84, 0.1] : [0.95, 0.2, 0.95]);
+            : (pw.type === 'double' ? [1.0, 0.84, 0.1]
+            : (pw.type === 'ghost' ? [0.82, 0.96, 1.0]
+            : (pw.type === 'frost' ? [0.35, 0.78, 1.0] : [0.95, 0.2, 0.95])));
 
-          const pwMesh = pw.type === 'magnet' ? this.magnetMesh : (pw.type === 'speed' ? this.boltMesh : this.starMesh);
+          const pwMesh = pw.type === 'magnet' ? this.magnetMesh
+            : (pw.type === 'speed' ? this.boltMesh
+            : (pw.type === 'ghost' ? this.sphereMesh : this.starMesh));
           this.bindMeshAttributes(pwMesh, mPosLoc, mNormLoc);
           gl.uniform3f(uTrans, pw.x, bob, pw.z);
           gl.uniform3f(uScale, 14, 14, 14);
@@ -814,7 +872,12 @@
           gl.uniform3fv(uColor, col);
           gl.uniform3f(uEmissive, col[0] * 0.65, col[1] * 0.65, col[2] * 0.65);
           gl.uniform1f(uRim, 0.85);
-          gl.drawArrays(gl.TRIANGLES, 0, pwMesh.count);
+          if (pwMesh.idxBuf) {
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pwMesh.idxBuf);
+            gl.drawElements(gl.TRIANGLES, pwMesh.count, gl.UNSIGNED_SHORT, 0);
+          } else {
+            gl.drawArrays(gl.TRIANGLES, 0, pwMesh.count);
+          }
 
           this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
@@ -823,6 +886,64 @@
           gl.uniform1f(uRotY, -this.time * 2.5);
           gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
         }
+      }
+
+      // 3b. Draw Boost Pads, Warp Portals, Loot Vortex & Crown Pickup
+      if (state.boostPads && state.boostPads.length > 0) {
+        this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
+        gl.uniform1f(uRim, 0.95);
+        for (let i = 0; i < state.boostPads.length; i++) {
+          const bp = state.boostPads[i];
+          if (Math.abs(bp.x - cx) > viewRange || Math.abs(bp.z - cz) > viewRange) continue;
+          const pulse = 1.0 + 0.1 * Math.sin(this.time * 6 + i);
+          gl.uniform3f(uTrans, bp.x, 3, bp.z);
+          gl.uniform3f(uScale, 36 * pulse, 2.0, 36 * pulse);
+          gl.uniform1f(uRotY, this.time * 3.0);
+          gl.uniform3f(uColor, 0.0, 0.95, 0.65);
+          gl.uniform3f(uEmissive, 0.0, 0.55, 0.35);
+          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+
+      if (state.portals && state.portals.length > 0) {
+        this.bindMeshAttributes(this.ringMesh, mPosLoc, mNormLoc);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
+        gl.uniform1f(uRim, 1.0);
+        for (let i = 0; i < state.portals.length; i++) {
+          const pt = state.portals[i];
+          if (Math.abs(pt.x - cx) > viewRange || Math.abs(pt.z - cz) > viewRange) continue;
+          const isA = i === 0;
+          gl.uniform3f(uTrans, pt.x, 12, pt.z);
+          gl.uniform3f(uScale, 38, 10, 38);
+          gl.uniform1f(uRotY, this.time * (isA ? 2.8 : -2.8));
+          gl.uniform3f(uColor, isA ? 0.1 : 1.0, isA ? 0.65 : 0.45, isA ? 1.0 : 0.05);
+          gl.uniform3f(uEmissive, isA ? 0.05 : 0.65, isA ? 0.35 : 0.25, isA ? 0.75 : 0.02);
+          gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+
+      if (state.vortex) {
+        this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
+        gl.uniform1f(uRim, 1.0);
+        gl.uniform3f(uTrans, state.vortex.x, 5, state.vortex.z);
+        gl.uniform3f(uScale, 56 + Math.sin(this.time * 8) * 6, 3.0, 56 + Math.sin(this.time * 8) * 6);
+        gl.uniform1f(uRotY, this.time * 5.0);
+        gl.uniform3f(uColor, 1.0, 0.82, 0.15);
+        gl.uniform3f(uEmissive, 0.6, 0.45, 0.05);
+        gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+
+      if (state.crownPickup) {
+        this.bindMeshAttributes(this.crownMesh, mPosLoc, mNormLoc);
+        gl.uniform3f(uTrans, state.crownPickup.x, 22 + Math.sin(this.time * 4) * 4, state.crownPickup.z);
+        gl.uniform3f(uScale, 20, 20, 20);
+        gl.uniform1f(uRotY, this.time * 2.2);
+        gl.uniform3f(uColor, 1.0, 0.85, 0.15);
+        gl.uniform3f(uEmissive, 0.55, 0.4, 0.05);
+        gl.uniform1f(uRim, 0.9);
+        gl.drawArrays(gl.TRIANGLES, 0, this.crownMesh.count);
       }
 
       // 4. Draw Spheres: Particles & Snakes
@@ -842,6 +963,19 @@
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
       }
 
+      if (state.hazards && state.hazards.length > 0) {
+        for (let i = 0; i < state.hazards.length; i++) {
+          const hz = state.hazards[i];
+          if (Math.abs(hz.x - cx) > viewRange || Math.abs(hz.z - cz) > viewRange) continue;
+          const pulse = 1.0 + 0.15 * Math.sin(this.time * 7 + i);
+          gl.uniform3f(uTrans, hz.x, 16, hz.z);
+          gl.uniform3f(uScale, 17 * pulse, 17 * pulse, 17 * pulse);
+          gl.uniform3f(uColor, 0.85, 0.08, 0.18);
+          gl.uniform3f(uEmissive, 0.55, 0.02, 0.08);
+          gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+
       const labelQueue = [];
       const shieldQueue = [];
       const smartRadiusBoost = this.graphicsMode === 'smart' ? 1.07 : 1.0;
@@ -853,8 +987,9 @@
         const segs = s.segments;
         const r = s.radius * smartRadiusBoost;
         const hasSpeed = s.buffSpeed > 0;
-        const hasShield = s.spawnShield > 0;
-        const shieldPulse = hasShield ? (0.25 + 0.2 * Math.sin(this.time * 14.0)) : 0.0;
+        const hasShield = s.spawnShield > 0 || s.buffGhost > 0;
+        const isFrozen = s.buffFrozen > 0;
+        const shieldPulse = hasShield ? (0.25 + 0.2 * Math.sin(this.time * 14.0)) : (isFrozen ? 0.35 : 0.0);
         const boostGlow = (s.boosting || hasSpeed) ? 0.36 : 0.0;
         gl.uniform1f(uRim, hasShield ? 1.1 : ((s.boosting || hasSpeed) ? 0.9 : 0.3));
 
@@ -896,24 +1031,8 @@
             shieldQueue.push({ x: head.x, z: head.z, r: hr * 1.9 });
           }
 
-          const cosA = Math.cos(s.angle), sinA = Math.sin(s.angle);
-          const eyeFwd = hr * 0.62, eyeSide = hr * 0.48, eyeY = hr * 1.38;
-          const eyeR = hr * 0.34, pupilR = eyeR * 0.56;
-
-          for (let side = -1; side <= 1; side += 2) {
-            const ex = head.x + cosA * eyeFwd - sinA * eyeSide * side;
-            const ez = head.z + sinA * eyeFwd + cosA * eyeSide * side;
-            gl.uniform3f(uTrans, ex, eyeY, ez);
-            gl.uniform3f(uScale, eyeR, eyeR, eyeR);
-            gl.uniform3f(uColor, 0.98, 0.98, 1.0);
-            gl.uniform3f(uEmissive, 0.15, 0.15, 0.15);
-            gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
-
-            gl.uniform3f(uTrans, ex + cosA * (eyeR * 0.45), eyeY + eyeR * 0.1, ez + sinA * (eyeR * 0.45));
-            gl.uniform3f(uScale, pupilR, pupilR, pupilR);
-            gl.uniform3f(uColor, 0.05, 0.06, 0.09);
-            gl.uniform3f(uEmissive, 0.0, 0.0, 0.0);
-            gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+          if (this.graphicsMode !== 'low' || s.id === state.playerId) {
+            this.drawEyes(gl, ml, head.x, head.z, hr, s.angle, s.eyeStyle, 0);
           }
 
           const screenPos = this.projectToScreen(head.x, hr * 2.4, head.z);
@@ -923,7 +1042,9 @@
               y: screenPos.y,
               name: s.name,
               isLeader: s.id === state.leaderId,
-              isPlayer: s.id === state.playerId
+              isPlayer: s.id === state.playerId,
+              team: s.team || null,
+              signal: s.signalTimer > 0 ? s.signalText : null
             });
           }
         }
@@ -965,16 +1086,28 @@
         }
       }
 
-      this.renderLabels(labelQueue);
+      this.renderLabels(labelQueue, state.wallWarning || 0);
     }
 
-    renderLabels(labels) {
+    renderLabels(labels, wallWarning) {
       const ctx = this.labelCtx;
       if (!ctx) return;
       ctx.save();
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, this.width, this.height);
-      ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+
+      if (wallWarning > 0) {
+        const grad = ctx.createRadialGradient(
+          this.width * 0.5, this.height * 0.5, Math.min(this.width, this.height) * 0.35,
+          this.width * 0.5, this.height * 0.5, Math.max(this.width, this.height) * 0.62
+        );
+        grad.addColorStop(0, 'rgba(255, 30, 70, 0)');
+        grad.addColorStop(1, `rgba(255, 30, 70, ${(0.38 * wallWarning).toFixed(2)})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, this.width, this.height);
+      }
+
+      ctx.font = '700 13px "Cairo", system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       for (let i = 0; i < labels.length; i++) {
@@ -982,8 +1115,18 @@
         ctx.lineWidth = 3.5;
         ctx.strokeStyle = 'rgba(5, 10, 20, 0.82)';
         ctx.strokeText(l.name, l.x, l.y - 6);
-        ctx.fillStyle = l.isLeader ? '#ffd54f' : (l.isPlayer ? '#00e5ff' : '#ffffff');
+        ctx.fillStyle = l.team === 'cyan' ? '#00e5ff'
+          : (l.team === 'pink' ? '#ff4081'
+          : (l.isLeader ? '#ffd54f' : (l.isPlayer ? '#00e5ff' : '#ffffff')));
         ctx.fillText(l.name, l.x, l.y - 6);
+
+        if (l.signal) {
+          ctx.font = '800 14px "Cairo", system-ui, sans-serif';
+          ctx.fillStyle = '#ffd54f';
+          ctx.strokeText(l.signal, l.x, l.y - 24);
+          ctx.fillText(l.signal, l.x, l.y - 24);
+          ctx.font = '700 13px "Cairo", system-ui, -apple-system, sans-serif';
+        }
       }
       ctx.restore();
     }

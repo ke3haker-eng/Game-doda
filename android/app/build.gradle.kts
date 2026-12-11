@@ -12,8 +12,8 @@ android {
         applicationId = "com.serpentarena.game"
         minSdk = 24
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.2.2"
+        versionCode = 23
+        versionName = "1.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
