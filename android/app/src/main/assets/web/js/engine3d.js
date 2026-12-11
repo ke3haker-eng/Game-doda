@@ -86,6 +86,10 @@
       this.camZoom = 1.0;
 
       this.time = 0;
+      this.emaDt = 0.0166;
+      this.adaptiveDprScale = 1.0;
+      this.adaptiveSegStep = 1;
+      this.perfCooldown = 0;
       this.initGL();
     }
 
@@ -647,18 +651,13 @@
       // 3 main intersecting crystalline axes
       for (let i = 0; i < 3; i++) {
         const a = (i * Math.PI) / 3;
-        addRotBox(0, 0, 0, 0.26, 2.25, 0.34, a);
-      }
-      // 6 outer chevron branches
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3;
-        const bx = -Math.sin(a) * 0.72;
-        const by = Math.cos(a) * 0.72;
-        addRotBox(bx, by, 0, 0.56, 0.20, 0.26, a + Math.PI / 4);
-        addRotBox(bx, by, 0, 0.56, 0.20, 0.26, a - Math.PI / 4);
+        addRotBox(0, 0, 0, 0.28, 2.25, 0.34, a);
+        const bx = -Math.sin(a) * 0.65;
+        const by = Math.cos(a) * 0.65;
+        addRotBox(bx, by, 0, 0.68, 0.22, 0.28, a);
       }
       // Central crystal core
-      addRotBox(0, 0, 0, 0.52, 0.52, 0.52, Math.PI / 4);
+      addRotBox(0, 0, 0, 0.54, 0.54, 0.54, Math.PI / 4);
 
       const posBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
@@ -726,9 +725,14 @@
     }
 
     resize() {
-      this.dpr = this.graphicsMode === 'low'
+      const baseDpr = this.graphicsMode === 'low'
         ? 0.72
-        : ((this.graphicsMode === 'smart' || this.graphicsMode === 'smooth') ? 1.0 : Math.min(window.devicePixelRatio || 1, 2));
+        : (this.graphicsMode === 'smart'
+          ? Math.max(0.72, Math.min(window.devicePixelRatio || 1, 1.25) * this.adaptiveDprScale)
+          : (this.graphicsMode === 'smooth'
+            ? Math.max(0.75, 1.0 * this.adaptiveDprScale)
+            : Math.min(window.devicePixelRatio || 1, 2)));
+      this.dpr = baseDpr;
       const w = this.canvas.clientWidth || (this.isPreview ? 320 : window.innerWidth);
       const h = this.canvas.clientHeight || (this.isPreview ? 240 : window.innerHeight);
       if (this.width !== w || this.height !== h) {
@@ -752,6 +756,9 @@
 
     setGraphicsMode(mode) {
       this.graphicsMode = (mode === 'high' || mode === 'low' || mode === 'smart' || mode === 'smooth') ? mode : 'smart';
+      this.adaptiveDprScale = 1.0;
+      this.adaptiveSegStep = 1;
+      this.emaDt = 0.0166;
       this.sphereMesh = this.graphicsMode === 'high'
         ? this.highSphereMesh
         : (this.graphicsMode === 'low' ? this.ultraLowSphereMesh : this.lowSphereMesh);
@@ -873,7 +880,7 @@
       gl.uniformMatrix4fv(ml.uVP, false, this.vpMatrix);
       gl.uniform3fv(ml.uCamPos, this.camPos);
       gl.uniform1f(ml.uDark, this.darkMode ? 1.0 : 0.0);
-      gl.uniform1f(ml.uFastShader, (this.graphicsMode === 'low' || this.graphicsMode === 'smart') ? 1.0 : 0.0);
+      gl.uniform1f(ml.uFastShader, (this.graphicsMode !== 'high') ? 1.0 : 0.0);
 
       // Sleek Thin Holographic Pedestal Rings
       this.bindMeshAttributes(this.pedestalRingMesh, ml.aPos, ml.aNorm);
@@ -951,6 +958,21 @@
       const gl = this.gl;
       if (!gl) return;
       this.time += dt;
+      if (!this.isPreview && (this.graphicsMode === 'smart' || this.graphicsMode === 'smooth')) {
+        this.emaDt = this.emaDt * 0.92 + Math.min(0.05, dt) * 0.08;
+        this.perfCooldown -= dt;
+        if (this.perfCooldown <= 0) {
+          if (this.emaDt > 0.0195) {
+            this.adaptiveDprScale = Math.max(0.72, this.adaptiveDprScale - 0.14);
+            this.adaptiveSegStep = 2;
+            this.perfCooldown = 1.0;
+          } else if (this.emaDt < 0.0155 && (this.adaptiveDprScale < 1.0 || this.adaptiveSegStep > 1)) {
+            this.adaptiveDprScale = Math.min(1.0, this.adaptiveDprScale + 0.08);
+            if (this.adaptiveDprScale >= 0.95) this.adaptiveSegStep = 1;
+            this.perfCooldown = 2.0;
+          }
+        }
+      }
       this.resize();
 
       const darkVal = this.darkMode ? 1.0 : 0.0;
@@ -1013,104 +1035,135 @@
         gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
       }
 
-      // 3. Draw Scattered Power-Ups
+      // 3. Draw Scattered Power-Ups (batched bases)
       if (state.powerups && state.powerups.length > 0) {
+        const visiblePw = [];
+        let lastMesh = null;
+        gl.uniform1f(uRim, 0.85);
         for (let i = 0; i < state.powerups.length; i++) {
           const pw = state.powerups[i];
           if (Math.abs(pw.x - cx) > viewRange || Math.abs(pw.z - cz) > viewRange) continue;
-          const bob = 18 + Math.sin(this.time * 3.8 + i) * 4.0;
           const col = pw.type === 'speed' ? [0.0, 0.95, 1.0]
             : (pw.type === 'double' ? [1.0, 0.84, 0.1]
             : (pw.type === 'ghost' ? [0.82, 0.96, 1.0]
             : (pw.type === 'frost' ? [0.35, 0.78, 1.0] : [0.95, 0.2, 0.95])));
+          visiblePw.push({ pw, col, idx: i });
 
           const pwMesh = pw.type === 'magnet' ? this.magnetMesh
             : (pw.type === 'speed' ? this.boltMesh
             : (pw.type === 'ghost' ? this.shieldMesh
             : (pw.type === 'frost' ? this.snowflakeMesh : this.starMesh)));
-          this.bindMeshAttributes(pwMesh, mPosLoc, mNormLoc);
+          if (lastMesh !== pwMesh) {
+            this.bindMeshAttributes(pwMesh, mPosLoc, mNormLoc);
+            lastMesh = pwMesh;
+          }
+          const bob = 18 + Math.sin(this.time * 3.8 + i) * 4.0;
           gl.uniform3f(uTrans, pw.x, bob, pw.z);
           gl.uniform3f(uScale, 14, 14, 14);
           gl.uniform1f(uRotY, this.time * 3.2);
           gl.uniform3fv(uColor, col);
           gl.uniform3f(uEmissive, col[0] * 0.65, col[1] * 0.65, col[2] * 0.65);
-          gl.uniform1f(uRim, 0.85);
-          if (pwMesh.idxBuf) {
-            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pwMesh.idxBuf);
-            gl.drawElements(gl.TRIANGLES, pwMesh.count, gl.UNSIGNED_SHORT, 0);
-          } else {
-            gl.drawArrays(gl.TRIANGLES, 0, pwMesh.count);
-          }
-
+          gl.drawArrays(gl.TRIANGLES, 0, pwMesh.count);
+        }
+        if (visiblePw.length > 0) {
           this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
-          gl.uniform3f(uTrans, pw.x, 6, pw.z);
-          gl.uniform3f(uScale, 22, 2.5, 22);
           gl.uniform1f(uRotY, -this.time * 2.5);
-          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+          for (let i = 0; i < visiblePw.length; i++) {
+            const { pw, col } = visiblePw[i];
+            gl.uniform3f(uTrans, pw.x, 6, pw.z);
+            gl.uniform3f(uScale, 22, 2.5, 22);
+            gl.uniform3fv(uColor, col);
+            gl.uniform3f(uEmissive, col[0] * 0.65, col[1] * 0.65, col[2] * 0.65);
+            gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+          }
         }
       }
 
-      // 3b. Draw Boost Pads, Warp Portals, Spiked Hazards, Loot Vortex & Crown Pickup
+      // 3b. Draw Boost Pads, Warp Portals, Spiked Hazards, Loot Vortex & Crown Pickup (batched)
       if (state.boostPads && state.boostPads.length > 0) {
-        gl.uniform1f(uRim, 0.95);
+        const visBp = [];
         for (let i = 0; i < state.boostPads.length; i++) {
           const bp = state.boostPads[i];
-          if (Math.abs(bp.x - cx) > viewRange || Math.abs(bp.z - cz) > viewRange) continue;
-          const pulse = 1.0 + 0.1 * Math.sin(this.time * 6 + i);
+          if (Math.abs(bp.x - cx) <= viewRange && Math.abs(bp.z - cz) <= viewRange) visBp.push({ bp, i });
+        }
+        if (visBp.length > 0) {
+          gl.uniform1f(uRim, 0.95);
           this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
-          gl.uniform3f(uTrans, bp.x, 3, bp.z);
-          gl.uniform3f(uScale, 36 * pulse, 2.0, 36 * pulse);
-          gl.uniform1f(uRotY, this.time * 3.0);
-          gl.uniform3f(uColor, 0.0, 0.95, 0.65);
-          gl.uniform3f(uEmissive, 0.0, 0.55, 0.35);
-          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+          for (let k = 0; k < visBp.length; k++) {
+            const { bp, i } = visBp[k];
+            const pulse = 1.0 + 0.1 * Math.sin(this.time * 6 + i);
+            gl.uniform3f(uTrans, bp.x, 3, bp.z);
+            gl.uniform3f(uScale, 36 * pulse, 2.0, 36 * pulse);
+            gl.uniform1f(uRotY, this.time * 3.0);
+            gl.uniform3f(uColor, 0.0, 0.95, 0.65);
+            gl.uniform3f(uEmissive, 0.0, 0.55, 0.35);
+            gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
 
-          gl.uniform3f(uTrans, bp.x, 5, bp.z);
-          gl.uniform3f(uScale, 20 * (2.0 - pulse), 2.5, 20 * (2.0 - pulse));
-          gl.uniform1f(uRotY, -this.time * 4.5);
+            gl.uniform3f(uTrans, bp.x, 5, bp.z);
+            gl.uniform3f(uScale, 20 * (2.0 - pulse), 2.5, 20 * (2.0 - pulse));
+            gl.uniform1f(uRotY, -this.time * 4.5);
+            gl.uniform3f(uColor, 0.35, 1.0, 0.85);
+            gl.uniform3f(uEmissive, 0.15, 0.7, 0.5);
+            gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+          }
+          this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
           gl.uniform3f(uColor, 0.35, 1.0, 0.85);
           gl.uniform3f(uEmissive, 0.15, 0.7, 0.5);
-          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
-
-          this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
-          gl.uniform3f(uTrans, bp.x, 12 + Math.sin(this.time * 5 + i) * 3, bp.z);
-          gl.uniform3f(uScale, 8, 10, 8);
           gl.uniform1f(uRotY, this.time * 4.0);
-          gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
+          for (let k = 0; k < visBp.length; k++) {
+            const { bp, i } = visBp[k];
+            gl.uniform3f(uTrans, bp.x, 12 + Math.sin(this.time * 5 + i) * 3, bp.z);
+            gl.uniform3f(uScale, 8, 10, 8);
+            gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
+          }
         }
       }
 
       if (state.portals && state.portals.length > 0) {
-        gl.uniform1f(uRim, 1.0);
+        const visPt = [];
         for (let i = 0; i < state.portals.length; i++) {
           const pt = state.portals[i];
-          if (Math.abs(pt.x - cx) > viewRange || Math.abs(pt.z - cz) > viewRange) continue;
-          const isA = i === 0;
-          const pCol = isA ? [0.1, 0.68, 1.0] : [1.0, 0.45, 0.08];
-          const pEm = isA ? [0.05, 0.38, 0.78] : [0.68, 0.25, 0.03];
+          if (Math.abs(pt.x - cx) <= viewRange && Math.abs(pt.z - cz) <= viewRange) visPt.push({ pt, i });
+        }
+        if (visPt.length > 0) {
+          gl.uniform1f(uRim, 1.0);
           this.bindMeshAttributes(this.ringMesh, mPosLoc, mNormLoc);
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ringMesh.idxBuf);
-          gl.uniform3f(uTrans, pt.x, 12, pt.z);
-          gl.uniform3f(uScale, 38, 10, 38);
-          gl.uniform1f(uRotY, this.time * (isA ? 2.8 : -2.8));
-          gl.uniform3fv(uColor, pCol);
-          gl.uniform3fv(uEmissive, pEm);
-          gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
-
+          for (let k = 0; k < visPt.length; k++) {
+            const { pt, i } = visPt[k];
+            const isA = i === 0;
+            gl.uniform3f(uTrans, pt.x, 12, pt.z);
+            gl.uniform3f(uScale, 38, 10, 38);
+            gl.uniform1f(uRotY, this.time * (isA ? 2.8 : -2.8));
+            gl.uniform3f(uColor, isA ? 0.1 : 1.0, isA ? 0.68 : 0.45, isA ? 1.0 : 0.08);
+            gl.uniform3f(uEmissive, isA ? 0.05 : 0.68, isA ? 0.38 : 0.25, isA ? 0.78 : 0.03);
+            gl.drawElements(gl.TRIANGLES, this.ringMesh.count, gl.UNSIGNED_SHORT, 0);
+          }
           this.bindMeshAttributes(this.pedestalRingMesh, mPosLoc, mNormLoc);
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.pedestalRingMesh.idxBuf);
-          gl.uniform3f(uTrans, pt.x, 16, pt.z);
-          gl.uniform3f(uScale, 25, 5, 25);
-          gl.uniform1f(uRotY, this.time * (isA ? -4.5 : 4.5));
-          gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
-
+          for (let k = 0; k < visPt.length; k++) {
+            const { pt, i } = visPt[k];
+            const isA = i === 0;
+            gl.uniform3f(uTrans, pt.x, 16, pt.z);
+            gl.uniform3f(uScale, 25, 5, 25);
+            gl.uniform1f(uRotY, this.time * (isA ? -4.5 : 4.5));
+            gl.uniform3f(uColor, isA ? 0.1 : 1.0, isA ? 0.68 : 0.45, isA ? 1.0 : 0.08);
+            gl.uniform3f(uEmissive, isA ? 0.05 : 0.68, isA ? 0.38 : 0.25, isA ? 0.78 : 0.03);
+            gl.drawElements(gl.TRIANGLES, this.pedestalRingMesh.count, gl.UNSIGNED_SHORT, 0);
+          }
           this.bindMeshAttributes(this.gemMesh, mPosLoc, mNormLoc);
-          gl.uniform3f(uTrans, pt.x, 17 + Math.sin(this.time * 4 + i) * 3, pt.z);
-          gl.uniform3f(uScale, 10, 14, 10);
           gl.uniform1f(uRotY, this.time * 3.5);
-          gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
+          for (let k = 0; k < visPt.length; k++) {
+            const { pt, i } = visPt[k];
+            const isA = i === 0;
+            gl.uniform3f(uTrans, pt.x, 17 + Math.sin(this.time * 4 + i) * 3, pt.z);
+            gl.uniform3f(uScale, 10, 14, 10);
+            gl.uniform3f(uColor, isA ? 0.1 : 1.0, isA ? 0.68 : 0.45, isA ? 1.0 : 0.08);
+            gl.uniform3f(uEmissive, isA ? 0.05 : 0.68, isA ? 0.38 : 0.25, isA ? 0.78 : 0.03);
+            gl.drawArrays(gl.TRIANGLES, 0, this.gemMesh.count);
+          }
         }
       }
 
@@ -1189,7 +1242,7 @@
         const boostGlow = (s.boosting || hasSpeed) ? 0.36 : 0.0;
         gl.uniform1f(uRim, hasShield ? 1.1 : ((s.boosting || hasSpeed) ? 0.9 : 0.3));
 
-        const segStep = (this.graphicsMode === 'low' && segs.length > 16) ? 2 : 1;
+        const segStep = ((this.graphicsMode === 'low' || (this.adaptiveSegStep > 1 && s.id !== state.playerId)) && segs.length > 16) ? 2 : 1;
         for (let i = segs.length - 1; i >= 1; i -= segStep) {
           const seg = segs[i];
           if (Math.abs(seg.x - cx) > viewRange + 80 || Math.abs(seg.z - cz) > viewRange + 80) continue;

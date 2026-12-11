@@ -387,6 +387,19 @@
 
     <div id="buffHudBar" class="buff-hud-bar"></div>
 
+    <div id="spectateBar" class="spectate-bar hidden">
+      <div class="spectate-info">
+        <svg class="svg-icon" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span data-i18n="spectatingLabel">يشاهد الآن</span>:
+        <strong id="spectateTargetName" style="color: var(--accent);">-</strong>
+      </div>
+      <div class="spectate-actions">
+        <button id="spectateSwitchBtn" class="spectate-btn" type="button" data-i18n="spectateSwitch">تغيير اللاعب</button>
+        <button id="spectatePlayNowBtn" class="spectate-btn spectate-btn-primary" type="button" data-i18n="spectatePlayNow">بدء اللعب</button>
+        <button id="spectateShowMenuBtn" class="spectate-btn" type="button" data-i18n="spectateShowMenu">القائمة</button>
+      </div>
+    </div>
+
     <div class="minimap-wrap">
       <canvas id="minimapCanvas" width="92" height="92"></canvas>
       <div style="display: flex; gap: 5px;">

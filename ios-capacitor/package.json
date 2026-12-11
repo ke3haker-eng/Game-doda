@@ -1,6 +1,6 @@
 {
   "name": "serpentarena-ios",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "private": true,
   "description": "SerpentArena 3D iOS & iPadOS Capacitor Wrapper",
   "scripts": {

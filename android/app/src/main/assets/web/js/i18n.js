@@ -180,7 +180,11 @@
       itemPortals: 'بوابات انتقال',
       itemHazards: 'كرات تشتيت',
       itemVortex: 'ثقب جاذب',
-      itemGold: 'كرات ذهبية'
+      itemGold: 'كرات ذهبية',
+      spectatingLabel: 'يشاهد الآن',
+      spectateSwitch: 'تغيير اللاعب',
+      spectatePlayNow: 'بدء اللعب',
+      spectateShowMenu: 'القائمة'
     },
     en: {
       gameTitle: 'SerpentArena 3D',
@@ -360,7 +364,11 @@
       itemPortals: 'Warp Portals',
       itemHazards: 'Hazard Orbs',
       itemVortex: 'Loot Vortex',
-      itemGold: 'Golden Core'
+      itemGold: 'Golden Core',
+      spectatingLabel: 'Spectating',
+      spectateSwitch: 'Switch Player',
+      spectatePlayNow: 'Play Now',
+      spectateShowMenu: 'Menu'
     }
   };
 

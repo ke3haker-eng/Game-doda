@@ -182,6 +182,8 @@
   let matchTimer = 0;
   let blitzRespawnQueue = [];
   let spectateIdx = 0;
+  let isSpectating = false;
+  let hasShownEndModal = false;
   let playerId = 'local_player';
   let leaderId = null;
   let netSyncTimer = 0;
@@ -491,6 +493,9 @@
     }
     snakes = []; pellets = []; powerups = []; particles = [];
     initArenaProps();
+    isSpectating = false;
+    hasShownEndModal = false;
+    document.getElementById('spectateBar')?.classList.add('hidden');
     updatePingHudVisibility();
     updateModeHudVisibility();
     updatePingDisplay(global.Network.getPingMs());
@@ -542,6 +547,9 @@
     snakes = []; pellets = []; powerups = []; particles = [];
     blitzRespawnQueue = [];
     spectateIdx = 0;
+    isSpectating = false;
+    hasShownEndModal = false;
+    document.getElementById('spectateBar')?.classList.add('hidden');
     matchTimer = selectedMode === 'blitz' ? 180 : 0;
     initArenaProps();
 
@@ -863,7 +871,7 @@
           const trObj = TRAIL_STYLES.find(t => t.id === s.trailStyle);
           const trCol = (trObj && trObj.color) ? trObj.color : s.getSegmentColor(0, 0);
           spawnPellet(tail.x, tail.z, 8, trCol);
-          spawnParticles(tail.x, 8, tail.z, trCol, 2);
+          if (particles.length < 55) spawnParticles(tail.x, 8, tail.z, trCol, 1);
         }
       }
 
@@ -1405,6 +1413,10 @@
     let wallWarning = 0;
     const player = snakes.find(s => s.id === playerId && s.alive);
     if (player) {
+      if (isSpectating) {
+        isSpectating = false;
+      }
+      document.getElementById('spectateBar')?.classList.add('hidden');
       const head = player.segments[0];
       const zoom = 0.85 + Math.min(1.15, (player.radius - 11.5) * 0.065);
       engine.updateCamera(head.x, head.z, zoom, dt);
@@ -1412,10 +1424,27 @@
       if (distWall < 140) wallWarning = Math.max(0, Math.min(1, (140 - distWall) / 140));
     } else {
       const aliveList = snakes.filter(s => s.alive);
+      let spectateName = '-';
       if (aliveList.length > 0) {
         const spectate = aliveList[spectateIdx % aliveList.length];
+        spectateName = spectate.name;
         const h = spectate.segments[0];
         engine.updateCamera(h.x, h.z, 1.15, dt);
+      }
+      const goHidden = document.getElementById('gameOverModal')?.classList.contains('hidden');
+      const specBar = document.getElementById('spectateBar');
+      if (specBar) {
+        const showBar = !!goHidden && (isSpectating || selectedMode !== 'blitz');
+        specBar.classList.toggle('hidden', !showBar);
+        if (showBar) {
+          const nameEl = document.getElementById('spectateTargetName');
+          if (nameEl && nameEl.textContent !== spectateName) nameEl.textContent = spectateName;
+          const playNowBtn = document.getElementById('spectatePlayNowBtn');
+          if (playNowBtn) {
+            const hidePlayNow = (selectedMode === 'royale' && !hasShownEndModal);
+            playNowBtn.classList.toggle('hidden', hidePlayNow);
+          }
+        }
       }
     }
 
@@ -1559,6 +1588,9 @@
   function showGameOver(score, killerName, hitWall, customTitleKey, customStandings) {
     const modal = document.getElementById('gameOverModal');
     if (!modal) return;
+    isSpectating = false;
+    if (customTitleKey) hasShownEndModal = true;
+    document.getElementById('spectateBar')?.classList.add('hidden');
     const titleEl = document.getElementById('goTitle');
     if (titleEl) {
       titleEl.textContent = global.I18N.t(customTitleKey || 'gameOver');
@@ -1616,6 +1648,7 @@
     document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
     document.getElementById(id)?.classList.remove('hidden');
     document.getElementById('gameOverModal')?.classList.add('hidden');
+    document.getElementById('spectateBar')?.classList.add('hidden');
     document.getElementById('disconnectModal')?.classList.add('hidden');
   }
 
@@ -1867,9 +1900,42 @@
       });
     });
 
+    function triggerPlayNowFromSpectate() {
+      global.SoundFX.playClick();
+      isSpectating = false;
+      document.getElementById('spectateBar')?.classList.add('hidden');
+      if (global.Network.getRole() === 'client') {
+        global.Network.sendRespawn(getPlayerName(), selectedSkin, selectedEye, selectedTrail);
+      } else if (global.Network.getRole() === 'host') {
+        if (paused) startHostMatch();
+        else respawnHostSnake();
+      } else {
+        startSoloMatch();
+      }
+    }
+
     document.getElementById('spectateNextBtn')?.addEventListener('click', () => {
       global.SoundFX.playClick();
+      isSpectating = true;
       spectateIdx++;
+      document.getElementById('gameOverModal')?.classList.add('hidden');
+      document.getElementById('spectateBar')?.classList.remove('hidden');
+    });
+
+    document.getElementById('spectateSwitchBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      spectateIdx++;
+    });
+
+    document.getElementById('spectatePlayNowBtn')?.addEventListener('click', triggerPlayNowFromSpectate);
+
+    document.getElementById('spectateShowMenuBtn')?.addEventListener('click', () => {
+      global.SoundFX.playClick();
+      isSpectating = false;
+      document.getElementById('spectateBar')?.classList.add('hidden');
+      const me = snakes.find(s => s.id === playerId);
+      const sc = me ? Math.floor(me.score) : 0;
+      showGameOver(sc, null, false);
     });
 
     document.getElementById('openSkinsModalBtn')?.addEventListener('click', () => {
@@ -2165,6 +2231,7 @@
             }));
           }
           global.Network.broadcastMatchStart({ arenaRadius: currentArenaRadius, baseRadius: baseArenaRadius, mode: selectedMode, theme: selectedArenaTheme, items: arenaItems });
+          broadcastWorldState(true);
         }
       },
       onPeersChanged: (peers) => {

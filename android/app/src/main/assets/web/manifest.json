@@ -3,7 +3,7 @@
   "name": "SerpentArena 3D",
   "short_name": "SerpentArena",
   "description": "3D Tactical Slither Arena with offline solo and LAN multiplayer",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
