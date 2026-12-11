@@ -43,6 +43,10 @@ jobs:
           cp -a "$SRC_DIR"/. .
 
           if [ -d "web" ]; then
+            mkdir -p web/fonts
+            curl -fsSL "https://cdn.jsdelivr.net/npm/@fontsource/cairo@5.1.0/files/cairo-arabic-400-normal.woff2" -o web/fonts/Cairo-Regular.woff2 || true
+            curl -fsSL "https://cdn.jsdelivr.net/npm/@fontsource/cairo@5.1.0/files/cairo-arabic-700-normal.woff2" -o web/fonts/Cairo-Bold.woff2 || true
+            curl -fsSL "https://cdn.jsdelivr.net/npm/@fontsource/cairo@5.1.0/files/cairo-arabic-800-normal.woff2" -o web/fonts/Cairo-ExtraBold.woff2 || true
             mkdir -p android/app/src/main/assets/web desktop-electron/web desktop-tauri/web ios-capacitor/web
             cp -a web/. android/app/src/main/assets/web/
             cp -a web/. desktop-electron/web/
@@ -120,7 +124,6 @@ jobs:
         with:
           node-version: '20'
       - name: Prepare Capacitor iOS & Build Unsigned IPA
-        id: ver
         working-directory: ios-capacitor
         run: |
           rm -rf web && mkdir -p web
@@ -149,17 +152,15 @@ jobs:
           mkdir -p ipa_stage/Payload release-assets
           cp -r build/Build/Products/Release-iphoneos/App.app ipa_stage/Payload/
           (cd ipa_stage && zip -rq "../release-assets/SerpentArena3D-v${VERSION}-unsigned.ipa" Payload)
+        id: ver
       - uses: actions/upload-artifact@v4
         with:
           name: SerpentArena3D-ios-ipa-v${{ steps.ver.outputs.version }}
           path: ios-capacitor/release-assets/SerpentArena3D-v*-unsigned.ipa
           if-no-files-found: error
 
-  deploy-pwa:
+  build-pwa:
     needs: unpack-and-sync
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -169,6 +170,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
+
+  deploy-pwa:
+    needs: build-pwa
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
 
