@@ -711,7 +711,7 @@
     }
 
     // Live 3D Lobby Snake Showcase on Holographic Pedestal
-    renderPreview(skinFn, dt, eyeStyle) {
+    renderPreview(skinFn, dt, eyeStyle, trailColor) {
       const gl = this.gl;
       if (!gl) return;
       this.time += dt;
@@ -776,6 +776,27 @@
         gl.uniform3f(ml.uScale, r, r * 0.92, r);
         gl.uniform3fv(ml.uColor, col);
         gl.uniform3f(ml.uEmissive, col[0] * 0.16, col[1] * 0.16, col[2] * 0.16);
+        gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+
+      const tailPt = pts[segCount - 1];
+      const prevTail = pts[segCount - 2];
+      const tailDirX = tailPt.x - prevTail.x;
+      const tailDirZ = tailPt.z - prevTail.z;
+      const tailLen = Math.hypot(tailDirX, tailDirZ) || 1;
+      const tnx = tailDirX / tailLen, tnz = tailDirZ / tailLen;
+      const tCol = trailColor || skinFn(0, this.time);
+      for (let p = 0; p < 8; p++) {
+        const phase = ((this.time * 2.2 + p * 0.125) % 1.0);
+        const dist = 8 + phase * 38;
+        const spread = Math.sin(p * 2.7 + this.time * 6.0) * 6.5 * phase;
+        const px = tailPt.x + tnx * dist - tnz * spread;
+        const pz = tailPt.z + tnz * dist + tnx * spread;
+        const pr = (1.0 - phase) * 5.2 + 0.8;
+        gl.uniform3f(ml.uTrans, px, 10 + phase * 9, pz);
+        gl.uniform3f(ml.uScale, pr, pr, pr);
+        gl.uniform3fv(ml.uColor, tCol);
+        gl.uniform3f(ml.uEmissive, tCol[0] * 0.75, tCol[1] * 0.75, tCol[2] * 0.75);
         gl.drawElements(gl.TRIANGLES, this.sphereMesh.count, gl.UNSIGNED_SHORT, 0);
       }
 

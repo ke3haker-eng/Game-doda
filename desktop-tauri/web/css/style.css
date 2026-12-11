@@ -184,14 +184,16 @@ html, body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .lobby-tile-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 9px;
+  padding: 7px 11px;
   border-radius: 14px;
   border: 1px solid var(--border);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent), var(--bg-card);
@@ -900,11 +902,16 @@ html, body {
 .mode-hero-pill { border-color: rgba(255, 213, 79, 0.32); }
 
 .lobby-badges-row {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: 5px;
-  padding: 2px 8px;
+  pointer-events: none;
 }
 .ach-badge {
   font-size: 10px;
@@ -1078,3 +1085,6 @@ html, body {
   border: 1px solid rgba(0, 229, 255, 0.45);
   color: var(--accent);
 }
+
+.skin-grid { align-content: start; }
+.tile-icon { width: 32px; height: 32px; }

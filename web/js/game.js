@@ -359,7 +359,7 @@
 
   function spawnPowerup() {
     const angle = Math.random() * Math.PI * 2;
-    const dist = (0.15 + Math.random() * 0.72) * ARENA_RADIUS;
+    const dist = (0.15 + Math.random() * 0.72) * currentArenaRadius;
     const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
     powerups.push({
       x: Math.cos(angle) * dist,
@@ -1417,10 +1417,12 @@
       const dt = Math.min(0.05, Math.max(0.001, (now - previewLastTime) / 1000));
       previewLastTime = now;
       const skin = SKINS.find(s => s.id === selectedSkin) || SKINS[0];
-      if (previewEngine) previewEngine.renderPreview(skin.fn, dt, selectedEye);
+      const trObj = TRAIL_STYLES.find(t => t.id === selectedTrail);
+      const trCol = (trObj && trObj.color) ? trObj.color : skin.fn(0, now * 0.001);
+      if (previewEngine) previewEngine.renderPreview(skin.fn, dt, selectedEye, trCol);
       const skinsModalOpen = !document.getElementById('skinsModal')?.classList.contains('hidden');
       if (skinsModalOpen && modalPreviewEngine) {
-        modalPreviewEngine.renderPreview(skin.fn, dt, selectedEye);
+        modalPreviewEngine.renderPreview(skin.fn, dt, selectedEye, trCol);
       }
     }
     requestAnimationFrame(previewLoop);
